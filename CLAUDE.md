@@ -79,6 +79,9 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - `src/paint/pack.ts`: a painted card as short text, for `Play.picture`. `unpack` checks everything, because it comes from another player.
 - `src/main.ts`: the player's id, joining and leaving rooms, and which screen shows. Every change to the match calls `update()` on that screen.
 - `src/ui/menu.ts`, `table.ts`, `easel.ts`, `over.ts`: the menu and lobby, the match, the painting tools, and the end screen. `log.ts` is the match log, `avatar.ts` the pad for drawing an avatar. `dom.ts` has the helpers.
+- `src/ui/table3d.ts`, `scene.ts`: the 3D table, a test version at `/?3d` that the owner is comparing with the flat one. `table.ts` still does all the work;
+  the scene reads its elements every frame and draws cards and players where they are, so a change to `table.ts` shows in both. The CSS is under `.three`.
+  Three.js is loaded only with `?3d`. Without WebGL, or in a window under 760 px, the flat table shows. Both kinds can share a room.
 - `sound.ts` makes the ticking. There are no sound files.
 - Drawn faces are not part of the match. Each session keeps them in `faces`, shows its own when it opens a room, and asks for the ones it is missing.
   The easel passes each operation through `pack` and `unpack` first, so the painter sees exactly what the others will.
@@ -90,11 +93,11 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
   A page with a lower number than the host's reloads itself, and so does an outdated host in the lobby.
 - 57 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
 - By script in Chrome: whole matches in tabs and through the real Supabase project, every painting tool, time running out,
-  reloading as host, wrong room IDs, late arrivals, duplicated tabs, six players, and phone and small window sizes.
+  reloading as host, wrong room IDs, late arrivals, duplicated tabs, six players, and phone and small window sizes. The 3D table too, on one computer with a fast graphics card.
 
 ## Not tested
 
-- Real people on different networks, a real phone or touch screen, and Firefox and Safari.
+- Real people on different networks, a real phone or touch screen, and Firefox and Safari. The 3D table on a slow graphics chip.
 
 ## Left to build
 

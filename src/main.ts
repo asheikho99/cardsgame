@@ -87,7 +87,7 @@ function quit(why = '') {
   closedAt = performance.now();
   message = why;
   sessionStorage.removeItem('smudge:room');
-  history.replaceState(null, '', (why || back) && room ? `#${room}` : location.pathname);
+  history.replaceState(null, '', (why || back) && room ? `#${room}` : location.pathname + location.search);
   queue();
 }
 
@@ -96,7 +96,7 @@ function quit(why = '') {
 const app = document.querySelector<HTMLElement>('#app')!;
 const offline = h('div', { class: 'offline', role: 'status', hidden: true }, 'Connection lost. Reconnecting.');
 document.body.append(offline);
-let seated: Session | null = null, screen: Screen | null = null, showing = '', queued = false;
+let table3d: typeof tableScreen | null = null, seated: Session | null = null, screen: Screen | null = null, showing = '', queued = false;
 
 function queue() {
   if (queued) return;
@@ -130,7 +130,7 @@ function render() {
     : next === 'wait' ? waitScreen(waiting, leave)
     : next === 'lobby' ? lobbyScreen(s, links, leave, keepFace)
     : next === 'over' ? overScreen(s, leave)
-    : tableScreen(s, leave);
+    : (table3d && innerWidth > 760 ? table3d : tableScreen)(s, leave);
   app.replaceChildren(screen.el);
 }
 function keepFace(face: string) {
@@ -173,7 +173,13 @@ heartbeat(200, () => {
 });
 addEventListener('hashchange', () => { if (!session) queue(); });
 
+// ?3d in the address turns on the 3D table, which is still being tried out. Both kinds can play in the same room.
+const loading3d = new URLSearchParams(location.search).has('3d') ? import('./ui/table3d').then(m => { table3d = m.tableScreen3d; }, () => {}) : null;
+
 const last = sessionStorage.getItem('smudge:room');
 const create = sessionStorage.getItem('smudge:create') === last;
 sessionStorage.removeItem('smudge:create');
-if (last && last === cleanRoom(location.hash)) void enter(last, create); else render();
+if (last && last === cleanRoom(location.hash)) {
+  if (loading3d) await Promise.race([loading3d, wait(8000)]); // back into a match, which may be going on
+  void enter(last, create);
+} else render();

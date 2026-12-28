@@ -542,3 +542,33 @@ button.purple:hover:not(:disabled) { background: #c66bec; }
 .clock.dry i { background: #a9824f; }
 .seat em.missed, .chip.missed, .tally.missed b, .me em.missed { background: #6b5a75; color: #fff; }
 .tally.missed b { white-space: nowrap; }
+
+/* the 3D table (?3d): the room is drawn behind the page, and these parts of the page make way for it */
+.three { isolation: isolate; }
+.stage { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.three::after { content: ''; position: absolute; inset: 0 0 auto; height: 150px; z-index: -1; background: linear-gradient(#071a1ee6, #071a1e99 45%, transparent); pointer-events: none; }
+.three .slot { visibility: hidden; }
+.three .hand { opacity: 0; }
+.three figcaption { padding: 0 10px 1px; border-radius: 99px; background: #0b262cc4; color: #fff; }
+.three .center { background: none; box-shadow: none; border-radius: 0; padding: 26px 34px 4px; column-gap: 46px; }
+.three .center::before { content: ''; grid-area: 1 / 2 / 3 / 3; align-self: stretch; justify-self: stretch; margin: -14px -20px; border-radius: 20px; background: #0b262cd1; box-shadow: 0 8px 24px #0006; }
+.three .words, .three .choices { position: relative; }
+.three .center:has(.choices > .ask:empty):has(.voters:empty) .choices { min-height: 0; }
+.three .whose { top: -2px; }
+.three .easel { background: #0c272cf2; }
+@media (min-width: 761px) {
+  .three .seats { --face: clamp(64px, min(11.5vh, 6.4vw), 116px); --heart: clamp(16px, 1.6vw, 21px); padding: 9px 12px 20px; gap: clamp(8px, 2.4vw, 44px); }
+  .three .seats.few { --face: clamp(74px, min(13vh, 8vw), 132px); --heart: 23px; gap: clamp(28px, 7vw, 130px); }
+  .three .seat { grid-template: auto auto auto / auto auto; align-content: start; justify-content: center; justify-items: center; gap: 1px 10px; padding: 0 12px; border: 0; background: none; box-shadow: none; translate: var(--dx, 0) calc(var(--arc, 0) * 14px + var(--dy, 0px)); }
+  .three .seat.is-turn { box-shadow: none; }
+  .three .seat .animal { grid-area: 1 / 1 / 2 / 3; visibility: hidden; margin-bottom: -10px; }
+  .three .seat::before { content: ''; grid-area: 2 / 1 / 4 / 3; align-self: stretch; justify-self: stretch; margin: -3px -12px -5px; border: 2px solid #ffffff2e; border-radius: 13px; background: #0b262ce0; box-shadow: 0 5px 14px #0007; }
+  .three .seat.is-turn::before { border-color: var(--sun); box-shadow: 0 0 0 3px #f5b52e59, 0 5px 14px #0007; }
+  .three .seat > * { position: relative; }
+  .three .seat b { grid-area: 2 / 1; justify-self: start; max-width: calc(var(--heart) * 3.4); font-size: max(18px, calc(var(--heart) * .95)); }
+  .three .seat small { grid-area: 2 / 2; justify-self: end; align-self: center; font-size: 13px; }
+  .three .seat .lives { grid-area: 3 / 1 / 4 / 3; }
+  .three .seat em { position: absolute; right: 50%; translate: 50% 0; bottom: -25px; }
+  .three .seat em.fake, .three .seat em.real { bottom: -37px; }
+  .three .seat .minus { position: absolute; top: 20px; right: -6px; }
+}
