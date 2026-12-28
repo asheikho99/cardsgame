@@ -1,13 +1,13 @@
 // The Art of Lying, with no screen, network or clock in it. The host runs these functions
 // and sends the resulting Match to everyone, so any other front end can reuse them as they are.
-import { type Card, type Rng, drawCard, kindOf, pickKinds } from './cards';
+import { type Card, type Rng, UNFINISHED, drawCard, kindOf, pickKinds } from './cards';
 
 export const LIVES = 5;
 export const HAND = 7;
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 6;
 export const COLORS = 8;
-export const LIMITS = { paint: { min: 10, max: 120, step: 5, start: 30 }, doubt: { min: 3, max: 20, step: 1, start: 7 } } as const;
+export const LIMITS = { paint: { min: 10, max: 120, step: 5, start: 30 }, least: { min: 0, max: 120, step: 5, start: 30 }, doubt: { min: 3, max: 20, step: 1, start: 7 } } as const;
 const MAX_PICTURE = 60_000;
 
 export type Phase =
@@ -31,7 +31,8 @@ export interface Player {
   sneaked: number; // fakes nobody doubted
 }
 export interface Play { by: number; card: Card; picture: string }
-export interface Settings { paint: number; doubt: number } // seconds
+/** In seconds. No card is shown before `least` has passed, so the wait does not tell whether it was painted. The players' screens see to that. */
+export interface Settings { paint: number; least: number; doubt: number }
 
 export interface Match {
   host: string;
@@ -62,7 +63,7 @@ export type Action =
 export function createMatch(host: string): Match {
   return {
     host, epoch: 1, v: 1, k: 1, phase: 'lobby', ms: 0,
-    settings: { paint: LIMITS.paint.start, doubt: LIMITS.doubt.start },
+    settings: { paint: LIMITS.paint.start, least: LIMITS.least.start, doubt: LIMITS.doubt.start },
     players: [], kinds: [], round: 0, target: 0, first: -1, turn: -1, queue: [], play: null, passed: [], doubt: null, winner: -1,
   };
 }
@@ -124,10 +125,13 @@ export function leave(m: Match, id: string, rng: Rng): boolean {
 
 export function setSettings(m: Match, s: Partial<Settings>): boolean {
   if (m.phase !== 'lobby') return false;
-  for (const key of ['paint', 'doubt'] as const) {
+  for (const key of ['paint', 'least', 'doubt'] as const) {
     const v = Number(s[key]);
     if (s[key] !== undefined && Number.isFinite(v)) m.settings[key] = Math.min(LIMITS[key].max, Math.max(LIMITS[key].min, Math.round(v)));
   }
+  // A turn cannot be shorter than its minimum: the one that was not just set gives way.
+  if (s.least !== undefined) m.settings.paint = Math.max(m.settings.paint, m.settings.least);
+  else m.settings.least = Math.min(m.settings.least, m.settings.paint);
   return true;
 }
 
@@ -174,7 +178,7 @@ function pickTarget(m: Match, rng: Rng): Card {
   });
   let r = rng() * weights.reduce((a, b) => a + b, 0);
   const at = weights.findIndex(w => (r -= w) < 0);
-  return Math.floor(rng() * 100) * 100 + m.kinds[at < 0 ? 0 : at]!; // drawn in a new way each round
+  return (UNFINISHED + Math.floor(rng() * (100 - UNFINISHED))) * 100 + m.kinds[at < 0 ? 0 : at]!; // drawn in a new way each round, and always complete
 }
 
 function nextRound(m: Match, rng: Rng) {

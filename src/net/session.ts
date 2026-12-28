@@ -10,7 +10,6 @@ type Message =
   | { t: 'hi'; profile: Profile }
   | { t: 'match'; m: Match; left: number }
   | { t: 'act'; k: number; a: Action }
-  | { t: 'busy'; on: boolean }
   | { t: 'bye' };
 
 const AWAY = 9000; // how long a player may be gone before the match goes on without them
@@ -22,7 +21,6 @@ export class Session {
   /** When the current phase ends, on this device's clock (performance.now). */
   endsAt = 0;
   missing = false; // no such match answered
-  busy = new Map<string, number>(); // whose brush is moving, and until when
   onChange: () => void = () => {};
 
   private channel: Channel | null = null;
@@ -66,6 +64,8 @@ export class Session {
   }
   configure(s: Partial<Settings>) { if (this.isHost) this.host(m => setSettings(m, s)); }
   start() { if (this.isHost) this.host(m => start(m, this.rng)); }
+  /** Another match right away, with the same players and settings. */
+  again() { if (this.isHost) this.host(m => { const cleared = reset(m); return start(m, this.rng) || cleared; }); }
   toLobby() { if (this.isHost) this.host(m => reset(m)); }
 
   do(a: Action) {
@@ -76,8 +76,6 @@ export class Session {
   }
   /** True once the player has acted in this phase, even before the host has answered. */
   get acted() { return !!this.pending && this.pending.k === this.match?.k; }
-
-  setBusy(on: boolean) { this.markBusy(this.me, on); this.send({ t: 'busy', on }); }
 
   // ---- the beat: call a few times a second ------------------------------------------
 
@@ -140,8 +138,6 @@ export class Session {
       const mine = next.players[this.seat];
       if (!mine || mine.out === 'left') this.hello();
       this.onChange();
-    } else if (message.t === 'busy') {
-      this.markBusy(from, !!message.on);
     } else if (!m) {
       return;
     } else if (!this.isHost) {
@@ -155,11 +151,6 @@ export class Session {
     } else if (message.t === 'bye') {
       this.host(x => leave(x, from, this.rng));
     }
-  }
-
-  private markBusy(id: string, on: boolean) {
-    if (on) this.busy.set(id, performance.now() + 1500); else this.busy.delete(id);
-    this.onChange();
   }
 
   private host(change: (m: Match) => boolean) {

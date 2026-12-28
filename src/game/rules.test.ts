@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Card, kindOf } from './cards';
+import { type Card, isUnfinished, kindOf } from './cards';
 import { type Match, HAND, LIVES, act, createMatch, expire, leave, reset, seat, setSettings, start } from './rules';
 
 const seeded = (seed: number) => () => {
@@ -44,6 +44,39 @@ describe('lobby', () => {
     expect(m.settings.paint).toBe(45);
     setSettings(m, { paint: 9999 });
     expect(m.settings.paint).toBe(120);
+  });
+});
+
+describe('the minimum turn time', () => {
+  it('is 30 seconds, and never longer than the painting time', () => {
+    const m = createMatch('a');
+    expect(m.settings.least).toBe(30);
+    setSettings(m, { paint: 20 });
+    expect(m.settings).toMatchObject({ paint: 20, least: 20 });
+    setSettings(m, { least: 60 });
+    expect(m.settings).toMatchObject({ paint: 60, least: 60 });
+    setSettings(m, { least: 0 });
+    expect(m.settings).toMatchObject({ paint: 60, least: 0 });
+  });
+});
+
+describe('unfinished cards', () => {
+  it('are dealt now and then, but never as the target', () => {
+    let dealt = 0, unfinished = 0;
+    for (let g = 1; g <= 60; g++) {
+      const { m, rng } = match(4, g);
+      for (const c of m.players.flatMap(p => p.hand)) { dealt++; if (isUnfinished(c)) unfinished++; }
+      for (let i = 0; i < 30 && m.phase !== 'over'; i++) { expect(isUnfinished(m.target)).toBe(false); expire(m, rng); }
+    }
+    expect(unfinished / dealt).toBeGreaterThan(0.25);
+    expect(unfinished / dealt).toBeLessThan(0.45);
+  });
+  it('count as the real card', () => {
+    const { m, rng } = match();
+    const painter = play(m, kindOf(m.target) + 300), accuser = someoneElse(m);
+    act(m, accuser.id, { do: 'doubt' });
+    expire(m, rng);
+    expect([painter.lives, accuser.lives]).toEqual([LIVES, LIVES - 1]);
   });
 });
 

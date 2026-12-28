@@ -9,7 +9,7 @@ import { showRules } from './help';
 const COLOR_NAMES = ['Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink'];
 
 function hero() {
-  const cards = [freshCard(107), freshCard(236), freshCard(514), freshCard(829)];
+  const cards = [freshCard(4107), freshCard(5236), freshCard(6514), freshCard(7829)];
   return h('div', { class: 'hero', 'aria-hidden': 'true' }, ...cards.map((c, i) => h('div', { class: 'card', style: `--i:${i - 1.5}` }, copyCanvas(c))));
 }
 
@@ -68,7 +68,7 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void):
     const input = h('input', { type: 'range', min, max, step, 'aria-label': label, oninput: () => session.configure({ [key]: Number(input.value) }) });
     return { row: h('label', { class: 'setting' }, h('span', {}, label), input, out), update(host: boolean, value: number) { input.disabled = !host; input.value = String(value); out.textContent = `${value} s`; } };
   };
-  const paint = setting('paint', 'Painting time'), doubt = setting('doubt', 'Doubting time');
+  const paint = setting('paint', 'Painting time'), least = setting('least', 'Minimum turn time'), doubt = setting('doubt', 'Guessing time');
   const start = h('button', { type: 'button', class: 'main', onclick: () => session.start() }, 'Start the match');
   const hint = h('p', { class: 'hint', role: 'status' });
   let shown = '';
@@ -78,7 +78,7 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void):
       h('section', { class: 'room' }, h('span', {}, 'Room ID'), h('strong', { class: 'selectable' }, session.room),
         h('div', { class: 'row' }, copier('Copy ID', session.room), links && copier('Copy invite link', location.href.split('#')[0] + '#' + session.room))),
       players,
-      h('section', { class: 'panel' }, paint.row, doubt.row, start, hint),
+      h('section', { class: 'panel' }, paint.row, least.row, doubt.row, start, hint),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'), h('button', { type: 'button', class: 'link', onclick: quit }, 'Leave'))),
     update() {
       const m = session.match!, host = session.isHost, enough = m.players.length >= MIN_PLAYERS;
@@ -92,6 +92,7 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void):
         }));
       }
       paint.update(host, m.settings.paint);
+      least.update(host, m.settings.least);
       doubt.update(host, m.settings.doubt);
       start.hidden = !host;
       start.disabled = !enough;

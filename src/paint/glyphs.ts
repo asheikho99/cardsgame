@@ -1,6 +1,6 @@
 // Numerals and suit symbols as brush strokes. Real cards and target cards are painted with the
 // same strokes a player can make, and as unsteadily, so a fake does not stand out.
-import { type Card, SUITS, suitIndex, suitOf, valueOf } from '../game/cards';
+import { type Card, SUITS, isUnfinished, suitIndex, suitOf, valueOf } from '../game/cards';
 
 export const W = 200;
 export const H = 280;
@@ -13,7 +13,8 @@ export type Op =
   | { t: 'c'; r: Box } // copy
   | { t: 'x'; r: Box } // clear an area
   | { t: 'v'; x: number; y: number; a: number } // paste what was last copied, turned by a degrees
-  | { t: 'm'; r: Box; x: number; y: number; a: number }; // move an area and turn it
+  | { t: 'm'; r: Box; x: number; y: number; a: number } // move an area and turn it
+  | { t: 's'; k: number; n: number; x: number; y: number; a: number }; // a ready-made symbol: suit k, drawn in way n (0 to 255)
 export type Stroke = Extract<Op, { t: 'b' }>;
 
 export function rng(seed: number) {
@@ -86,8 +87,28 @@ function byHand(lines: Line[], ink: number, cx: number, cy: number, ox: number, 
   }));
 }
 
+const SYMBOL_SIZE = 0.8, SYMBOL_LOOSE = 0.6;
+/** The room a ready-made symbol takes up, and where its top left corner goes to sit where the printed ones do. */
+export const STAMP = { w: 72, h: 76, corners: [[2, 7], [126, 197]] } as const;
+/** A ready-made symbol, drawn just like the printed ones so that it does not stand out. */
+export const stampArt = (suit: number, way: number): Stroke[] =>
+  byHand(SYMBOLS[suit]!, SUITS[suit]!.ink, STAMP.w / 2, STAMP.h / 2, 0, 0, SYMBOL_SIZE, SYMBOL_LOOSE, rng(500_000 + suit * 256 + way));
+
+/** Only the first part of a drawing, as if someone stopped halfway. */
+function begun(art: Stroke[], r: () => number): Stroke[] {
+  const amount = art.length * (0.3 + r() * 0.4), whole = Math.floor(amount), next = art[whole];
+  const points = next ? Math.floor((next.p.length / 2) * (amount - whole)) : 0;
+  return [...art.slice(0, whole), ...(next && points > 1 ? [{ ...next, p: next.p.slice(0, points * 2) }] : [])];
+}
+
 export function cardArt(card: Card): Stroke[] {
   const r = rng(card + 1), ink = suitOf(card).ink, symbol = SYMBOLS[suitIndex(card) % SUITS.length]!, ways = DIGITS[valueOf(card)]!;
-  const corner = (x: number, y: number) => byHand(symbol, ink, x, y, 0, 0, 0.8, 0.6, r);
-  return [...byHand([[ways[Math.floor(r() * ways.length)]!, 17]], ink, 100, 140, 51, 70, 1, 1, r), ...corner(38, 45), ...corner(162, 235)];
+  const corner = (x: number, y: number) => byHand(symbol, ink, x, y, 0, 0, SYMBOL_SIZE, SYMBOL_LOOSE, r);
+  let first = corner(38, 45), second = corner(162, 235);
+  if (isUnfinished(card)) {
+    const which = Math.floor(r() * 4); // one of the two, or both
+    if (which !== 1) first = begun(first, r);
+    if (which !== 0) second = begun(second, r);
+  }
+  return [...byHand([[ways[Math.floor(r() * ways.length)]!, 17]], ink, 100, 140, 51, 70, 1, 1, r), ...first, ...second];
 }

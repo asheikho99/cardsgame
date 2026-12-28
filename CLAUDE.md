@@ -24,13 +24,16 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - 5 lives and 7 cards each. The first player to empty their hand wins. The last painter standing also wins.
 - Each round shows a new target card, and everyone takes a turn playing one card face up.
   Turns go around the table without a break between rounds, so nobody plays twice in a row.
-- Painting time is set by the host, 30 seconds by default. Pretending to paint is allowed.
+- Painting time is set by the host, 30 seconds by default. So is the minimum turn time, also 30: a card that is ready sooner is held back until then.
+  While someone has their turn, nothing tells the others whether they paint.
 - After each card the others have a few seconds to doubt it. The first doubt counts.
 - Caught faking: lose a life and take the card back. Wrong doubt: the accuser loses a life and draws a card. No lives left: out.
 - The suits are hearts, diamonds, clubs and spades, in red and black.
 - Every card looks drawn by hand, the target too, so a painted card does not stand out. Nothing on screen may give a fake away:
-  no paper texture for the eraser to remove, no bristle lines in the strokes, and no count of how long someone painted.
-- Painting tools: ten paint pots and no color mixer (tried and dropped), brush, eraser, copy, paste, and selecting, moving and turning with the mouse.
+  no paper texture for the eraser to remove, no bristle lines in the strokes, and no sign of whether or how long someone painted.
+- About a third of the dealt cards have one or both symbols only half drawn, for the player to finish. They count as real. The target is always complete.
+- Nobody plays on a phone. The phone layout exists but does not need upkeep.
+- Painting tools: ten paint pots and no color mixer (tried and dropped), ready-made symbols of the four suits, brush, eraser, copy, paste, and selecting, moving and turning with the mouse.
 - Online multiplayer by random room ID. Main menu: create a match, join a match, set a nickname and a color.
 - TypeScript. A 2D prototype for now; 3D may come later, so keep `src/game` and `src/net` free of any drawing.
 - Hosting on Vercel, rooms on Supabase, code in a GitHub repository.
@@ -56,13 +59,13 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - `src/paint/glyphs.ts`, `render.ts`: card art and painting operations (`Op`). `byHand` makes the printed cards unsteady; the card number picks one of 100 versions. The same operations draw the same picture everywhere.
 - `src/paint/pack.ts`: a painted card as short text, for `Play.picture`. `unpack` checks everything, because it comes from another player.
 - `src/main.ts`: the player's id, joining and leaving rooms, and which screen shows. Every change to the match calls `update()` on that screen.
-- `src/ui/menu.ts`, `table.ts`, `easel.ts`: the menu and lobby, the match and end screen, and the painting tools. `dom.ts` has the helpers.
+- `src/ui/menu.ts`, `table.ts`, `easel.ts`, `over.ts`: the menu and lobby, the match, the painting tools, and the end screen. `dom.ts` has the helpers.
   The easel passes each operation through `pack` and `unpack` first, so the painter sees exactly what the others will.
 - `src/ui/animals.ts`, `colors.ts`: the characters, the 8 player colors and the 10 paint pots.
 
 ## Tested
 
-- 30 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
+- 36 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
 - By script in Chrome: whole matches in tabs and through the real Supabase project, every painting tool, time running out,
   reloading as host, wrong room IDs, late arrivals, duplicated tabs, six players, and phone and small window sizes.
 

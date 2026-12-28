@@ -6,7 +6,8 @@ import { type Profile, Session, cleanRoom, heartbeat, randomRoom } from './net/s
 import type { Transport } from './net/transport';
 import { type Screen, h } from './ui/dom';
 import { lobbyScreen, menuScreen, waitScreen } from './ui/menu';
-import { overScreen, tableScreen } from './ui/table';
+import { overScreen } from './ui/over';
+import { tableScreen } from './ui/table';
 
 // ---- who is playing ---------------------------------------------------------------
 

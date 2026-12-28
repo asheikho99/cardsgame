@@ -12,6 +12,7 @@ describe('packed pictures', () => {
       { t: 'v', x: 120.5, y: 200, a: 0 },
       { t: 'm', r: [0, 0, 200, 280], x: -30, y: 14, a: 287 },
       { t: 'x', r: [5, 5, 10, 10] },
+      { t: 's', k: 3, n: 254, x: 126.5, y: -12, a: 45 },
     ];
     expect(unpack(pack(4217, ops))).toEqual({ card: 4217, ops });
   });

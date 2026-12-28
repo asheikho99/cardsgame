@@ -1,6 +1,6 @@
 // Draws cards and painting operations. The same operations give the same picture on every screen.
 import type { Card } from '../game/cards';
-import { type Box, H, type Op, PAPER, W, cardArt } from './glyphs';
+import { type Box, H, type Op, PAPER, STAMP, W, cardArt, stampArt } from './glyphs';
 import { simplify, snap } from './pack';
 
 export const PX = 2; // canvas pixels per card unit
@@ -61,6 +61,21 @@ export function place(ctx: CanvasRenderingContext2D, piece: HTMLCanvasElement, x
   ctx.restore();
 }
 
+const stamps = new Map<number, HTMLCanvasElement>();
+/** A ready-made symbol without any card behind it. */
+export function stampPiece(suit: number, way: number) {
+  const key = suit * 256 + way;
+  let c = stamps.get(key);
+  if (!c) {
+    c = blankCanvas(STAMP.w * PX, STAMP.h * PX);
+    const x = context(c);
+    x.scale(PX, PX);
+    for (const s of stampArt(suit, way)) drawStroke(x, { ...s, p: simplify(snap(s.p)) });
+    stamps.set(key, c);
+  }
+  return c;
+}
+
 /** Runs one operation and returns what is on the clipboard after it. */
 export function applyOp(canvas: HTMLCanvasElement, op: Op, clip: HTMLCanvasElement | null): HTMLCanvasElement | null {
   const x = context(canvas);
@@ -68,6 +83,7 @@ export function applyOp(canvas: HTMLCanvasElement, op: Op, clip: HTMLCanvasEleme
     case 'b': case 'e': drawStroke(x, op); break;
     case 'c': return cutOut(canvas, op.r);
     case 'x': clearBox(x, op.r); break;
+    case 's': place(x, stampPiece(op.k, op.n), op.x, op.y, op.a); break;
     case 'v': if (clip) place(x, clip, op.x, op.y, op.a); break;
     case 'm': { const piece = cutOut(canvas, op.r); clearBox(x, op.r); place(x, piece, op.x, op.y, op.a); }
   }

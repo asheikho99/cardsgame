@@ -19,6 +19,10 @@ export const cardName = (c: Card) => `${valueOf(c)} of ${suitOf(c).many}`;
 export const isCard = (c: unknown): c is Card =>
   Number.isInteger(c) && (c as number) >= 0 && (c as number) < 10000 && valueOf(c as number) > 0 && suitIndex(c as number) < SUITS.length;
 
+/** The first of the 100 ways to draw a card have symbols that are only begun. The player is meant to finish them. It is still the same card. */
+export const UNFINISHED = 35;
+export const isUnfinished = (c: Card) => Math.floor(c / 100) < UNFINISHED;
+
 export type Rng = () => number;
 
 export function shuffled<T>(items: readonly T[], rng: Rng): T[] {

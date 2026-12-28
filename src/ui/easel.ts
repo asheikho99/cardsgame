@@ -1,15 +1,15 @@
 // The painting tools. Everything done here is kept as a list of operations, which is what the others receive.
-import type { Card } from '../game/cards';
-import { type Box, H, type Op, W } from '../paint/glyphs';
+import { type Card, SUITS, isUnfinished } from '../game/cards';
+import { type Box, H, type Op, STAMP, W } from '../paint/glyphs';
 import { pack, simplify, snap, unpack } from '../paint/pack';
-import { PX, applyOp, blankCanvas, clearBox, context, cutOut, drawStroke, hex, paintedCard, place } from '../paint/render';
+import { PX, applyOp, blankCanvas, clearBox, context, cutOut, drawStroke, hex, paintedCard, place, stampPiece } from '../paint/render';
 import { POTS } from './colors';
-import { h } from './dom';
+import { copyCanvas, h } from './dom';
 
 type Tool = 'b' | 'e' | 's';
 type Point = [x: number, y: number];
-/** A piece that is being placed, turned by a degrees: cut out of the card (m), or pasted (v). It stays loose until something else is done. */
-type Floating = { piece: HTMLCanvasElement; x: number; y: number; a: number } & ({ t: 'm'; r: Box } | { t: 'v' });
+/** A piece that is being placed, turned by a degrees: cut out of the card (m), pasted (v), or a ready-made symbol (s). It stays loose until something else is done. */
+type Floating = { piece: HTMLCanvasElement; x: number; y: number; a: number } & ({ t: 'm'; r: Box } | { t: 'v' } | { t: 's'; k: number; n: number });
 
 const HINT = 'Drag it to move it. Pull the round handle to turn it.';
 const FULL = 58_000; // the rules refuse pictures over 60,000 characters
@@ -33,7 +33,7 @@ function onCard([x, y, w, h_]: Box): Box | null {
   return r - l >= 4 && b - t >= 4 ? [l, t, r - l, b - t] : null;
 }
 
-export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => void) {
+export function createEasel(card: Card, start: Op[]) {
   let ops = start;
   let { canvas: done, clip } = paintedCard(card, ops);
   const history: Op[][] = [];
@@ -41,7 +41,7 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
   const widths = { b: 17, e: 36 };
   let stroke: number[] | null = null, floating: Floating | null = null, selection: Box | null = null;
   let drag: { from: Point; was: Point | null } | null = null; // was: where the floating piece started, or null for a new selection
-  let down = false, toldBusy = 0;
+  let down = false, corner = 0; // corner: where the next ready-made symbol lands
 
   const view = blankCanvas(), vx = context(view);
   vx.scale(PX, PX);
@@ -80,6 +80,7 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
     floating = null;
     selection = onCard(around(boxOf(f), f.a));
     if (f.t === 'v') commit({ t: 'v', x: f.x, y: f.y, a: f.a });
+    else if (f.t === 's') commit({ t: 's', k: f.k, n: f.n, x: f.x, y: f.y, a: f.a });
     else if (f.x !== f.r[0] || f.y !== f.r[1] || f.a) commit({ t: 'm', r: f.r, x: f.x, y: f.y, a: f.a });
   }
   /** Picks up what is selected, so it can be moved and turned. */
@@ -124,6 +125,16 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
     note.textContent = HINT;
     redraw();
   }
+  /** Puts a ready-made symbol where the printed ones go: first the top left corner, then the bottom right. */
+  function stamp(k: number) {
+    pick('s');
+    const [x, y] = STAMP.corners[corner]!, n = Math.floor(Math.random() * 256);
+    corner = 1 - corner;
+    floating = { t: 's', k, n, piece: stampPiece(k, n), x, y, a: 0 };
+    selection = null;
+    note.textContent = HINT;
+    redraw();
+  }
   function clearSelection() {
     const f = floating, area = f ? (f.t === 'm' ? f.r : null) : selection;
     floating = null; selection = null; note.textContent = '';
@@ -160,11 +171,14 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
   const size = h('input', { type: 'range', min: 2, max: 60, 'aria-label': 'Size', oninput: () => { if (tool !== 's') widths[tool] = Number(size.value); sizeText.textContent = size.value; } });
   const pots = POTS.map(([name, c]) => h('button', { type: 'button', class: 'pot', 'data-c': c, style: `--c:${hex(c)}`, title: name, 'aria-label': name, onclick: () => pickColor(c) }));
   const paints = h('div', { class: 'pots', role: 'group', 'aria-label': 'Paint' }, ...pots);
+  const symbols = h('div', { class: 'symbols', role: 'group', 'aria-label': 'Ready-made symbols' },
+    ...SUITS.map((s, k) => h('button', { type: 'button', title: `Add a ${s.one}`, 'aria-label': `Add a ${s.one}`, onclick: () => stamp(k) }, copyCanvas(stampPiece(k, 7)))));
   const copyButton = button('Copy', 'Ctrl+C', copy), pasteButton = button('Paste', 'Ctrl+V', paste), clearButton = button('Clear', 'Delete', clearSelection), turnButton = button('Rotate', 'R, a quarter turn', quarterTurn);
   const undoButton = button('Undo', 'Ctrl+Z', undo), overButton = button('Start over', '', startOver);
   const tools = h('div', { class: 'tools' },
     h('div', { class: 'seg' }, toolButtons.b, toolButtons.e, toolButtons.s),
     h('label', { class: 'size' }, 'Size', size, sizeText),
+    symbols,
     h('div', { class: 'seg four' }, copyButton, pasteButton, turnButton, clearButton),
     h('div', { class: 'seg' }, undoButton, overButton),
     note);
@@ -181,10 +195,6 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
     const r = view.getBoundingClientRect();
     return [((e.clientX - r.left) * W) / r.width, ((e.clientY - r.top) * H) / r.height];
   };
-  function busy() {
-    const now = performance.now();
-    if (now - toldBusy > 600) { toldBusy = now; onBusy(true); }
-  }
   function moveRing(e: PointerEvent) {
     ring.hidden = tool === 's' || e.pointerType === 'touch';
     if (ring.hidden || tool === 's') return;
@@ -196,7 +206,6 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
     e.preventDefault();
     try { view.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
     down = true;
-    busy();
     const p = spot(e);
     if (tool !== 's') stroke = [...p];
     else {
@@ -215,7 +224,6 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
   view.addEventListener('pointermove', e => {
     moveRing(e);
     if (!down) return;
-    busy();
     if (stroke) for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) stroke.push(...spot(c));
     else if (drag) {
       const [x, y] = spot(e), { from, was } = drag;
@@ -228,8 +236,7 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
   });
   function release() {
     if (!down) return;
-    down = false; toldBusy = 0;
-    onBusy(false);
+    down = false;
     const s = stroke;
     stroke = null;
     if (s) commit(currentStroke(simplify(snap(s))));
@@ -250,8 +257,7 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
     const [cx, cy] = middle(boxOf(f)), angle = (q: PointerEvent) => { const [x, y] = spot(q); return (Math.atan2(y - cy, x - cx) * 180) / Math.PI; };
     const from = angle(e), was = f.a;
     down = true;
-    busy();
-    knob.onpointermove = q => { const a = was + angle(q) - from; turn(f, q.shiftKey ? Math.round(a / 15) * 15 : a); busy(); redraw(); };
+    knob.onpointermove = q => { const a = was + angle(q) - from; turn(f, q.shiftKey ? Math.round(a / 15) * 15 : a); redraw(); };
     knob.onpointerup = knob.onpointercancel = () => { knob.onpointermove = null; release(); };
     redraw();
   });
@@ -270,6 +276,7 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
 
   pick('b');
   pickColor(color);
+  if (isUnfinished(card) && !ops.length) note.textContent = 'This card is only half drawn. Finish it before you play it.';
 
   return {
     frame, paints, tools,

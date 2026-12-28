@@ -1,8 +1,8 @@
 // Packs a painted card into a short piece of text. Reading it back trusts nothing: it comes from another player.
-import { type Card, isCard } from '../game/cards';
+import { type Card, SUITS, isCard } from '../game/cards';
 import { type Box, H, type Op, W } from './glyphs';
 
-const TYPES = ['b', 'e', 'c', 'x', 'v', 'm'] as const;
+const TYPES = ['b', 'e', 'c', 'x', 'v', 'm', 's'] as const;
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 
 /** Drops points that do not change the shape of a stroke. */
@@ -47,7 +47,8 @@ export function pack(card: Card, ops: readonly Op[]): string {
       for (const s of steps) b.push(s);
     }
     if ('r' in op) op.r.forEach(at);
-    if (op.t === 'v' || op.t === 'm') { at(op.x); at(op.y); u16(op.a); }
+    if (op.t === 's') b.push(op.k, op.n);
+    if (op.t === 'v' || op.t === 'm' || op.t === 's') { at(op.x); at(op.y); u16(op.a); }
   }
   return btoa(b.reduce((s, n) => s + String.fromCharCode(n), ''));
 }
@@ -73,6 +74,7 @@ export function unpack(text: string): { card: Card; ops: Op[] } | null {
         case 'c': case 'x': ops.push({ t, r: box() }); break;
         case 'v': ops.push({ t, x: at(), y: at(), a: u16() % 360 }); break;
         case 'm': { const r = box(); ops.push({ t, r, x: at(), y: at(), a: u16() % 360 }); break; }
+        case 's': ops.push({ t, k: u8() % SUITS.length, n: u8(), x: at(), y: at(), a: u16() % 360 }); break;
         default: return null;
       }
     }
