@@ -3,7 +3,7 @@
 import { type Card, type Rng, UNFINISHED, dealHand, drawCard, kindOf, pickKinds, shuffled } from './cards';
 
 /** Goes up whenever a match from an older page would not work with this code. Pages with different numbers do not play together. */
-export const RULES = 3;
+export const RULES = 4;
 export const LIVES = 5;
 export const HAND = 7;
 export const MIN_PLAYERS = 2;
@@ -17,8 +17,8 @@ export type Phase =
   | 'target' // the round's target card is shown
   | 'turn' // one painter picks, paints and plays a card
   | 'doubt' // the others may doubt it
-  | 'believed' // nobody did
-  | 'reveal' // the card is wiped clean
+  | 'believed' // nobody did, so what it was stays a secret
+  | 'reveal' // somebody did, and the card is wiped clean
   | 'settled' // the life is lost and the cards move
   | 'over';
 
@@ -30,7 +30,7 @@ export interface Player {
   lives: number;
   hand: Card[];
   out: '' | 'lives' | 'left';
-  sneaked: number; // fakes nobody doubted
+  sneaked: number; // fakes that were not caught
   dry?: number; // turns in a row without a card that matches the target
 }
 export interface Play { by: number; card: Card; picture: string }
@@ -40,7 +40,7 @@ export interface Settings {
   dummy: string; // whose cards everyone else may see: a player's id, 'random', or empty for nobody
 }
 
-/** One play, for the match log. `real` and `fake` are who voted for what. When the vote was not for fake, what it was stays a secret and `was` is empty. */
+/** One play, for the match log. `real` and `fake` are who voted for what. When nobody called it a fake, what it was stays a secret and `was` is empty. */
 export interface Entry { round: number; by: number; target: Card; real: number[]; fake: number[]; was: '' | 'fake' | 'real' }
 
 export interface Match {
@@ -63,7 +63,7 @@ export interface Match {
   play: Play | null;
   passed: number[];
   called: number[]; // who voted that it is a fake, like `passed` for real
-  doubt: { by: number[]; fake: boolean } | null; // once everyone has voted, if more than half called it a fake
+  doubt: { by: number[]; fake: boolean; caught: boolean } | null; // once everyone has voted, if anyone called it a fake. caught: more than half did
   winner: number;
   log: Entry[]; // the oldest first
 }
@@ -238,10 +238,13 @@ function afterPlay(m: Match, rng: Rng) {
 /** Who still has to vote. The match waits for all of them, also when the time is up. */
 export const undecided = (m: Match) => alive(m).filter(i => i !== m.play?.by && !m.passed.includes(i) && !m.called.includes(i));
 
+/** A tie is not enough. */
+export const mostSaidFake = (fake: readonly number[], real: readonly number[]) => fake.length > real.length;
+
 function countVotes(m: Match) {
   if (undecided(m).length) return;
-  if (m.called.length <= m.passed.length) { believe(m); return; } // a tie is not enough
-  m.doubt = { by: [...m.called], fake: isFake(m) };
+  if (!m.called.length) { believe(m); return; }
+  m.doubt = { by: [...m.called], fake: isFake(m), caught: mostSaidFake(m.called, m.passed) };
   go(m, 'reveal', 3600);
 }
 
@@ -277,8 +280,10 @@ export function act(m: Match, id: string, a: Action): boolean {
 }
 
 function settle(m: Match, rng: Rng) {
-  const { by, fake } = m.doubt!;
-  for (const i of fake ? [m.play!.by] : by) { // everyone who was wrong to call it a fake pays
+  const { by, fake, caught } = m.doubt!;
+  if (fake && !caught) m.players[m.play!.by]!.sneaked++;
+  // Everyone who called a real card a fake pays, also when the others outvoted them.
+  for (const i of !fake ? by : caught ? [m.play!.by] : []) {
     const loser = m.players[i]!;
     loser.hand.push(fake ? m.play!.card : drawCard(m.kinds, rng));
     loser.lives--;

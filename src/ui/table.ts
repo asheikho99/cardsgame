@@ -72,11 +72,13 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   showSpeaker();
   const news = h('div', { class: 'news', 'aria-hidden': 'true', hidden: true }); // the words in the middle say it to screen readers
   const log = createLog();
+  const queue = h('ol', { class: 'queue', 'aria-label': 'Turn order' });
+  let queueShown = '';
   const peek = h('aside', { class: 'peek' });
   let peeking = innerWidth >= 1240, peekShown = ''; // where there is room next to the table, it starts open
   const leave = () => openDialog('Leave this match?', [h('p', {}, 'While the others are still playing, you can come back with the same room ID from this tab.')], [{ text: 'Stay' }, { text: 'Leave', kind: 'red', run: quit }]);
   const el = h('main', { class: 'table' },
-    h('header', {}, round, clock, h('div', { class: 'row' }, h('button', { type: 'button', class: 'link log-button', onclick: () => el.classList.toggle('log-open') }, 'Log'), speaker, h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'), h('button', { type: 'button', class: 'link', onclick: leave }, 'Leave'))),
+    h('header', {}, queue, round, clock, h('div', { class: 'row' }, h('button', { type: 'button', class: 'link log-button', onclick: () => el.classList.toggle('log-open') }, 'Log'), speaker, h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'), h('button', { type: 'button', class: 'link', onclick: leave }, 'Leave'))),
     seats, center, h('footer', {}, me, hand), log.el, news);
 
   let phase = '', roundShown = '', handShown = '', seatsShown = '', meShown = '', livesShown = 0;
@@ -171,9 +173,10 @@ export function tableScreen(session: Session, quit: () => void): Screen {
       case 'doubt':
         if (mine(by)) return ['Your card is on the table', 'Everyone else votes: fake or real?'];
         return [`Is this really the ${cardName(m.target)}?`, `${name(by)} says it is.`];
-      case 'believed': return [m.called.length ? votes(m) : 'Nobody called it a fake', mine(by) && isFake(m) ? 'You got away with a fake.' : m.called.length ? 'That’s not more than half, so the card stays.' : 'The card stays on the table.'];
+      case 'believed': return ['Nobody called it a fake', mine(by) && isFake(m) ? 'You got away with a fake.' : 'The card stays on the table.'];
       case 'reveal': return [callers.length > 1 ? `${votes(m)}!` : `${who} ${many ? 'say' : 'says'} it’s a fake!`, 'Off comes the paint.'];
       case 'settled': {
+        if (m.doubt!.fake && !m.doubt!.caught) return ['It was a fake', `Not more than half said so. ${mine(by) ? 'You get' : `${name(by)} gets`} away with it.`];
         if (isSpoiled(m)) return ['It was a fake', `The right card, but with paint on it. ${mine(by) ? 'You lose' : `${name(by)} loses`} a life.`];
         if (m.doubt!.fake) return ['It was a fake', mine(by) ? 'You lose a life and take the card back.' : `${name(by)} loses a life and takes the card back.`];
         return ['It was real', `${who} ${many ? 'lose a life and draw a card.' : 'loses a life and draws a card.'}`];
@@ -207,11 +210,12 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     if (!p) return;
     if (m.phase === 'believed') {
       const left = p.hand.length, count = left ? `${left} ${left === 1 ? 'card' : 'cards'} left` : 'no cards left';
-      const some = m.called.length ? [...listed(m, m.called), ' said fake, but that’s not more than half. '] : [];
-      show('calm', 'M5 13l5 5L19 7', some.length ? ['The card stays'] : my(p) ? ['Everyone believed you'] : ['Everyone believed ', name(p)],
-        my(p) ? [...some, `${isFake(m) ? 'You got away with a fake! ' : ''}You have ${count}.`] : [...(some.length ? some : ['Nobody loses a life. ']), name(p), ` has ${count}.`]);
+      show('calm', 'M5 13l5 5L19 7', my(p) ? ['Everyone believed you'] : ['Everyone believed ', name(p)],
+        my(p) ? [`${isFake(m) ? 'You got away with a fake! ' : ''}You have ${count}.`] : ['Nobody loses a life. ', name(p), ` has ${count}.`]);
     } else if (m.doubt && m.phase === 'reveal') {
       show('call', 'M12 4v10M12 19.5v.5', callers.length > 1 ? [`${votes(m)}!`] : [...listed(m, callers), plural(callers) ? ' call it a fake!' : ' calls it a fake!'], my(p) ? ['Let’s see what is under your paint.'] : ['Let’s see what is under ', name(p), '’s paint.']);
+    } else if (m.doubt?.fake && !m.doubt.caught && m.phase === 'settled') {
+      show('fake', 'M6 6l12 12M18 6L6 18', ['It was a fake!'], ['Not more than half said so. ', ...(my(p) ? ['You get'] : [name(p), ' gets']), ' away with it.']);
     } else if (m.doubt && m.phase === 'settled') {
       const fake = m.doubt.fake, losers = fake ? [m.play!.by] : callers, out = losers.filter(i => m.players[i]!.out === 'lives'), many = plural(losers);
       const pays = losers.length === 1 && out.length ? (many ? ' lose your last life and are out!' : ' loses the last life and is out!')
@@ -263,6 +267,19 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     });
     while (seats.children.length > order.length) seats.lastElementChild!.remove();
     seats.classList.toggle('few', order.length <= 3);
+  }
+
+  /** Who plays now and who comes after. Turns go around the table, also from one round to the next. */
+  function drawQueue(m: Match) {
+    const from = m.phase === 'target' ? m.queue[0] ?? 0 : Math.max(0, m.turn), n = m.players.length;
+    const order = Array.from({ length: n }, (_, i) => (from + i) % n).filter(i => isIn(m.players[i])), skip = order[0] === from ? 0 : 1; // the last player may just have gone out
+    const key = JSON.stringify([skip, session.faceCount, order.map(i => { const p = m.players[i]!; return [p.id, p.name, p.color, p.animal]; })]);
+    if (key === queueShown) return;
+    queueShown = key;
+    queue.replaceChildren(...order.map((i, at) => {
+      const p = m.players[i]!, place = at + skip, mine = i === session.seat;
+      return h('li', { class: [place === 0 && 'now', place === 1 && 'next', mine && 'mine'].filter(Boolean).join(' ') }, face(p), h('i', {}, place === 0 ? 'Now' : place === 1 ? 'Next' : String(place + 1)), h('b', {}, mine ? 'You' : p.name));
+    }));
   }
 
   /** The dummy's cards, for everyone but the dummy. */
@@ -359,6 +376,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     drawHand(m);
     log.update(m, session.seat);
     drawPeek(m);
+    drawQueue(m);
   }
 
   update();

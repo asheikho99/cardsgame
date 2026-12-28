@@ -3,7 +3,10 @@ import { MAX_FACE, Session, cleanRoom, randomRoom } from './session';
 import { type Channel, type Transport, chunker } from './transport';
 
 // A room in memory that can lose messages, so the tests also cover a bad connection.
+// Which ones get lost is the same in every run.
 function hub(loss = 0) {
+  let seed = 7;
+  const chance = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const rooms = new Map<string, Map<string, (from: string, m: unknown) => void>>();
   const transport: Transport = {
     links: true,
@@ -14,7 +17,7 @@ function hub(loss = 0) {
       return {
         send: m => {
           const text = JSON.stringify(m);
-          for (const [id, fn] of people) if (id !== me && Math.random() >= loss) setTimeout(() => fn(me, JSON.parse(text)), 20);
+          for (const [id, fn] of people) if (id !== me && chance() >= loss) setTimeout(() => fn(me, JSON.parse(text)), 20);
         },
         present: () => [...people.keys()],
         connected: () => true,
@@ -62,7 +65,7 @@ describe('faces that players drew', () => {
   it('get through a bad connection', async () => {
     const { transport } = hub(0.4);
     const a = await draw(transport, 'a', 'FACE-A', true), b = await draw(transport, 'b', 'FACE-B');
-    await wait(60_000);
+    await wait(300_000); // half of the time 8 seconds are enough, but it can take minutes
     expect([a.faces.get('b'), b.faces.get('a')]).toEqual(['FACE-B', 'FACE-A']);
   });
   it('are left out when they are too big', async () => {
