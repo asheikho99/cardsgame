@@ -86,15 +86,15 @@ input[type=range] { accent-color: var(--sun); min-width: 0; height: 28px; }
 .setting output { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* the table */
-.table { height: 100dvh; min-height: 560px; display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); overflow: clip; position: relative; }
-.table header { display: grid; grid-template-columns: 1fr minmax(120px, 340px) 1fr; align-items: center; gap: 12px; padding: 8px 16px; z-index: 5; }
-.table header > .row { justify-content: flex-end; flex-wrap: nowrap; gap: 0; }
-.round { font-size: 24px; }
-.clock { display: grid; grid-template-columns: 1fr 34px; gap: 10px; align-items: center; transition: opacity .2s; }
+.table { --top: 74px; height: 100dvh; min-height: 560px; display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); overflow: clip; position: relative; }
+.table header { height: var(--top); display: grid; grid-template: '. round links' 40px '. clock links' 24px / 1fr minmax(120px, 420px) 1fr; align-content: center; column-gap: 12px; padding: 6px 16px 0; z-index: 5; }
+.table header > .row { grid-area: links; align-self: start; justify-content: flex-end; flex-wrap: nowrap; gap: 0; }
+.round { grid-area: round; justify-self: center; font-size: 42px; line-height: 1; white-space: nowrap; }
+.clock { grid-area: clock; display: grid; grid-template-columns: 34px 1fr 34px; gap: 10px; align-items: center; transition: opacity .2s; }
 .clock.off { opacity: 0; }
-.track { height: 12px; border-radius: 9px; background: #0006; overflow: hidden; }
+.track { grid-column: 2; height: 12px; border-radius: 9px; background: #0006; overflow: hidden; }
 .track i { display: block; height: 100%; border-radius: inherit; background: var(--sun); transition: width .2s linear; }
-.clock b { font-size: 28px; font-variant-numeric: tabular-nums; }
+.clock b { font-size: 26px; font-variant-numeric: tabular-nums; }
 .clock.hurry i { background: #ef4568; }
 .clock.hurry b { color: #ff8ba1; }
 .seats { display: flex; justify-content: center; gap: clamp(6px, 3vw, 44px); padding: 0 12px 16px; z-index: 1; }
@@ -105,7 +105,7 @@ input[type=range] { accent-color: var(--sun); min-width: 0; height: 28px; }
 .is-out > .animal { filter: grayscale(1) brightness(.6); }
 .is-out > b { opacity: .6; }
 .center { align-self: center; justify-self: center; display: grid; grid-template-columns: auto minmax(220px, 300px); grid-template-areas: 'cards words' 'cards choices'; column-gap: 40px; row-gap: 14px; align-items: center; padding: 20px 48px; border-radius: 999px; background: radial-gradient(#2a6f78, #1d565f); box-shadow: 0 0 0 9px var(--wood), 0 0 0 11px #5d391d, 0 18px 40px #0006; max-width: calc(100vw - 48px); }
-.cards { grid-area: cards; display: flex; gap: 26px; --card: clamp(92px, calc((100dvh - 540px) / 1.4), 200px); padding-left: 20px; }
+.cards { grid-area: cards; display: flex; gap: 26px; --card: clamp(92px, calc((100dvh - 554px) / 1.4), 200px); padding-left: 20px; }
 .words { grid-area: words; align-self: end; display: grid; gap: 6px; }
 .choices { grid-area: choices; align-self: start; display: flex; flex-wrap: wrap; gap: 10px; min-height: 48px; align-items: center; }
 .say { font-size: clamp(25px, 3vw, 34px); }
@@ -150,7 +150,7 @@ figcaption { font-size: 14px; font-weight: 700; }
 .offline { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 20; padding: 8px 16px; border-radius: 99px; background: var(--red); font-weight: 750; }
 
 /* the easel */
-.easel { position: fixed; inset: 0; z-index: 4; padding: 66px 24px 18px; background: #0f3036f7; display: grid; grid-template: 'model pots sheet tools' auto '. . choices .' auto / minmax(0, 1fr) auto auto minmax(230px, 1fr); align-content: center; justify-content: center; gap: 18px 28px; --w: min(400px, calc((100dvh - 176px) / 1.4)); animation: rise .2s ease-out; }
+.easel { position: fixed; inset: 0; z-index: 4; padding: calc(var(--top) + 8px) 24px 18px; background: #0f3036f7; display: grid; grid-template: 'model pots sheet tools' auto '. . choices .' auto / minmax(0, 1fr) auto auto minmax(230px, 1fr); align-content: center; justify-content: center; gap: 18px 28px; --w: min(400px, calc((100dvh - 190px) / 1.4)); animation: rise .2s ease-out; }
 @keyframes rise { from { opacity: 0; } }
 .model { grid-area: model; justify-self: end; align-self: center; }
 .model { width: min(calc(var(--w) * .8), 100%); grid-template-columns: 100%; text-align: center; }
@@ -203,9 +203,10 @@ figcaption { font-size: 14px; font-weight: 700; }
 }
 @media (max-width: 760px) {
   .table { min-height: 520px; }
-  .table header { grid-template-columns: auto 1fr auto; padding: 6px 10px; gap: 8px; }
-  .table header .link { padding: 8px 5px; font-size: 14px; }
-  .round { font-size: 20px; }
+  .table { --top: 70px; }
+  .table header { grid-template: '. round links' 38px 'clock clock clock' 24px / 1fr auto 1fr; padding: 4px 8px 0; column-gap: 4px; }
+  .table header .link { padding: 6px 3px; font-size: clamp(12px, 3.5vw, 14px); min-height: 38px; white-space: nowrap; }
+  .round { font-size: 32px; }
   .seats { gap: 2px; padding: 0 4px; }
   .seat { width: 72px; font-size: 13px; transform: none; }
   .seat .animal { width: 56px; height: 62px; }
@@ -224,7 +225,7 @@ figcaption { font-size: 14px; font-weight: 700; }
   .me .life { width: 24px; }
   .me p { grid-column: 2; grid-row: 1 / 3; display: grid; gap: 2px; font-size: 15px; }
   .hand { padding-top: 6px; --held: 78px; height: 140px; }
-  .easel { grid-template: 'model choices' auto 'sheet sheet' auto 'pots pots' auto 'tools tools' auto / auto 1fr; justify-items: center; align-content: start; gap: 12px; padding: 52px 14px 10px; --w: min(68vw, calc((100dvh - 505px) / 1.4)); overflow-y: auto; }
+  .easel { grid-template: 'model choices' auto 'sheet sheet' auto 'pots pots' auto 'tools tools' auto / auto 1fr; justify-items: center; align-content: start; gap: 12px; padding: calc(var(--top) + 4px) 14px 10px; --w: min(68vw, calc((100dvh - 527px) / 1.4)); overflow-y: auto; }
   .easel .model { justify-self: start; }
   .model { width: 62px; }
   .pots { grid-template-columns: repeat(10, 1fr); gap: 7px; width: min(360px, 100%); }
