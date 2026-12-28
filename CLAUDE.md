@@ -32,6 +32,10 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - Every card looks drawn by hand, the target too, so a painted card does not stand out. Nothing on screen may give a fake away:
   no paper texture for the eraser to remove, no bristle lines in the strokes, and no sign of whether or how long someone painted.
 - About a third of the dealt cards have one or both symbols only half drawn, for the player to finish. They count as real. The target is always complete.
+- The clock ticks during turns and while the others guess, twice as fast in the last five seconds. The speaker button at the top mutes it.
+- A big label on the edge of the table says whose turn it is: green for your own, yellow for someone else's.
+- After each play a band across the top tells everyone what happened. When nobody calls a card fake, only its owner learns that it was one.
+- A card can be handed in before the minimum time is up. The button counts down ("Play in 18 s") and the card waits.
 - Players can draw their own avatar on the menu or in the lobby. Whoever does not is one of the six animals. A drawing still on the pad when the match starts is kept.
 - Nobody plays on a phone. The phone layout exists but does not need upkeep.
 - Painting tools: ten paint pots and no color mixer (tried and dropped), ready-made symbols of the four suits, brush, eraser, copy, paste, and selecting, moving and turning with the mouse.
@@ -61,6 +65,7 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - `src/paint/pack.ts`: a painted card as short text, for `Play.picture`. `unpack` checks everything, because it comes from another player.
 - `src/main.ts`: the player's id, joining and leaving rooms, and which screen shows. Every change to the match calls `update()` on that screen.
 - `src/ui/menu.ts`, `table.ts`, `easel.ts`, `over.ts`: the menu and lobby, the match, the painting tools, and the end screen. `avatar.ts` is the pad for drawing an avatar. `dom.ts` has the helpers.
+- `sound.ts` makes the ticking. There are no sound files.
 - Drawn faces are not part of the match. Each session keeps them in `faces`, shows its own when it opens a room, and asks for the ones it is missing.
   The easel passes each operation through `pack` and `unpack` first, so the painter sees exactly what the others will.
 - `src/ui/animals.ts`, `colors.ts`: the characters, the 8 player colors and the 10 paint pots.

@@ -214,7 +214,7 @@ function closeDoubtsIfDone(m: Match) {
 
 function believe(m: Match) {
   if (isFake(m)) m.players[m.play!.by]!.sneaked++;
-  go(m, 'believed', 1500);
+  go(m, 'believed', 2300);
 }
 
 export function act(m: Match, id: string, a: Action): boolean {
@@ -248,7 +248,7 @@ function settle(m: Match, rng: Rng) {
   loser.hand.push(fake ? m.play!.card : drawCard(m.kinds, rng));
   loser.lives--;
   if (loser.lives <= 0 && !loser.out) loser.out = 'lives';
-  go(m, 'settled', 3000);
+  go(m, 'settled', 4200);
 }
 
 /** Call when the current phase has run out of time. */
