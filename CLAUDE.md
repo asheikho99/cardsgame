@@ -26,14 +26,20 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
   Turns go around the table without a break between rounds, so nobody plays twice in a row.
 - Painting time is set by the host, 30 seconds by default. So is the minimum turn time, also 30: a card that is ready sooner is held back until then.
   While someone has their turn, nothing tells the others whether they paint.
-- After each card the others have a few seconds to doubt it. The first doubt counts.
-- Caught faking: lose a life and take the card back. Wrong doubt: the accuser loses a life and draws a card. No lives left: out.
+- Caught faking: lose a life and take the card back. Calling a real card fake: lose a life and draw a card. No lives left: out.
 - The suits are hearts, diamonds, clubs and spades, in red and black.
 - Every card looks drawn by hand, the target too, so a painted card does not stand out. Nothing on screen may give a fake away:
   no paper texture for the eraser to remove, no bristle lines in the strokes, and no sign of whether or how long someone painted.
-- About a third of the dealt cards have one or both symbols only half drawn, for the player to finish. They count as real. The target is always complete.
+- About a third of the dealt cards have one or both symbols only half drawn. They count as the real card while they are left that way. The target is always complete.
+- A card is real only if it matches and was played untouched. Any paint makes it a fake, also when it is the right card or only finishes a half-drawn one.
+  Paint that was undone does not count. The easel warns whoever paints on the right card.
+- The timer bar says "Draw time" (yellow) or "Guess time" (blue), and turns red for the last five seconds.
 - The clock ticks during turns and while the others guess, twice as fast in the last five seconds. The speaker button at the top mutes it.
 - A big label on the edge of the table says whose turn it is: green for your own, yellow for someone else's.
+- Everyone except the painter votes Fake or Real. The match waits for every vote, also when the guess time is up. Only leaving frees the others.
+  Votes show when all are in, so nobody can copy. If the card was real, everyone who called it a fake loses a life and draws a card.
+- What each player said (Fake or Real) stays under their panel until the next turn. The match log at the side lists every play with the choices.
+  It must not give away a fake that nobody called.
 - After each play a band across the top tells everyone what happened. When nobody calls a card fake, only its owner learns that it was one.
 - A card can be handed in before the minimum time is up. The button counts down ("Play in 18 s") and the card waits.
 - Players can draw their own avatar on the menu or in the lobby. Whoever does not is one of the six animals. A drawing still on the pad when the match starts is kept.
@@ -47,8 +53,9 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 
 - The name Smudge, values 1 to 9, and the six animals.
 - Doubt time is 7 seconds and is also a host setting (3 to 20). Painting time can be 10 to 120 seconds.
-- Each match uses only 12 kinds of card, and the target leans towards cards that about half the players hold.
-  In simulated matches a player held a real match on 44% of turns. With all 36 kinds, almost everyone would have to bluff.
+- Each match uses only 12 kinds of card, and a first hand has no card twice. The target is picked from what the players hold: a coin for each of them says whether they should have a match,
+  and whoever had none last time comes first. In simulated matches a player held a real match on about 65% of turns, and hardly ever went three turns without.
+  The coins are independent on purpose. If the rule were "somebody always has it", a player without a match would know that the other one is honest.
 - The time running out plays a random card from the hand, unpainted.
 - The eraser takes everything down to blank card, printed ink included.
 
@@ -64,7 +71,7 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - `src/paint/glyphs.ts`, `render.ts`: card art and painting operations (`Op`). `byHand` makes the printed cards unsteady; the card number picks one of 100 versions. The same operations draw the same picture everywhere.
 - `src/paint/pack.ts`: a painted card as short text, for `Play.picture`. `unpack` checks everything, because it comes from another player.
 - `src/main.ts`: the player's id, joining and leaving rooms, and which screen shows. Every change to the match calls `update()` on that screen.
-- `src/ui/menu.ts`, `table.ts`, `easel.ts`, `over.ts`: the menu and lobby, the match, the painting tools, and the end screen. `avatar.ts` is the pad for drawing an avatar. `dom.ts` has the helpers.
+- `src/ui/menu.ts`, `table.ts`, `easel.ts`, `over.ts`: the menu and lobby, the match, the painting tools, and the end screen. `log.ts` is the match log, `avatar.ts` the pad for drawing an avatar. `dom.ts` has the helpers.
 - `sound.ts` makes the ticking. There are no sound files.
 - Drawn faces are not part of the match. Each session keeps them in `faces`, shows its own when it opens a room, and asks for the ones it is missing.
   The easel passes each operation through `pack` and `unpack` first, so the painter sees exactly what the others will.
@@ -72,7 +79,7 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 
 ## Tested
 
-- 39 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
+- 44 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
 - By script in Chrome: whole matches in tabs and through the real Supabase project, every painting tool, time running out,
   reloading as host, wrong room IDs, late arrivals, duplicated tabs, six players, and phone and small window sizes.
 

@@ -12,6 +12,7 @@ type Point = [x: number, y: number];
 type Floating = { piece: HTMLCanvasElement; x: number; y: number; a: number } & ({ t: 'm'; r: Box } | { t: 'v' } | { t: 's'; k: number; n: number });
 
 const HINT = 'Drag it to move it. Pull the round handle to turn it.';
+const SPOILED = 'This was the right card, but with paint on it, it’s a fake. Undo everything to make it real again.';
 const FULL = 58_000; // the rules refuse pictures over 60,000 characters
 const half = (n: number) => Math.round(n * 2) / 2;
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
@@ -33,7 +34,8 @@ function onCard([x, y, w, h_]: Box): Box | null {
   return r - l >= 4 && b - t >= 4 ? [l, t, r - l, b - t] : null;
 }
 
-export function createEasel(card: Card, start: Op[]) {
+/** matches: this is the card that is asked for, so painting on it would spoil it. */
+export function createEasel(card: Card, start: Op[], matches: boolean) {
   let ops = start;
   let { canvas: done, clip } = paintedCard(card, ops);
   const history: Op[][] = [];
@@ -68,7 +70,7 @@ export function createEasel(card: Card, start: Op[]) {
     const op = unpack(pack(card, [painted]))?.ops[0] ?? painted; // exactly what the others will be sent
     const next = [...ops, op];
     if (pack(card, next).length > FULL) { note.textContent = 'This card can’t hold any more paint. Undo something first.'; return; }
-    note.textContent = '';
+    note.textContent = matches && op.t !== 'c' ? SPOILED : '';
     if (op.t !== 'c') history.push(ops); // copying changes nothing you can see, so undo skips it
     ops = next;
     clip = applyOp(done, op, clip);
@@ -240,7 +242,7 @@ export function createEasel(card: Card, start: Op[]) {
     const s = stroke;
     stroke = null;
     if (s) commit(currentStroke(simplify(snap(s))));
-    if (drag && !drag.was) note.textContent = selection ? HINT : '';
+    if (drag && !drag.was && selection) note.textContent = HINT;
     drag = null;
     redraw();
   }
@@ -276,7 +278,7 @@ export function createEasel(card: Card, start: Op[]) {
 
   pick('b');
   pickColor(color);
-  if (isUnfinished(card) && !ops.length) note.textContent = 'This card is only half drawn. Finish it before you play it.';
+  if (matches) note.textContent = ops.some(op => op.t !== 'c') ? SPOILED : isUnfinished(card) ? 'This is the right card, only half drawn. Play it as it is and it’s real. Finish it and it’s a fake.' : 'This is the right card. Play it untouched and it’s real.';
 
   return {
     frame, paints, tools,

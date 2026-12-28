@@ -120,10 +120,10 @@ export class Session {
     if (now - this.upSince > TAKEOVER) this.watch(now, new Set(c.present()));
     if (this.isHost) {
       const grace = m.phase === 'turn' ? PLAY_GRACE : 0;
-      if (m.ms && now > this.endsAt + grace) this.host(x => expire(x, this.rng));
-      else if (now - this.sentAt > 2000) this.publish(false);
+      const moved = m.ms > 0 && now > this.endsAt + grace && this.host(x => expire(x, this.rng));
+      if (!moved && now - this.sentAt > 2000) this.publish(false);
     } else if (this.pending) {
-      if (this.pending.k !== m.k || m.passed.includes(this.seat)) this.pending = null;
+      if (this.pending.k !== m.k || m.passed.includes(this.seat) || m.called.includes(this.seat)) this.pending = null;
       else if (now - this.pending.at > 700) { this.pending.at = now; this.send({ t: 'act', k: this.pending.k, a: this.pending.a }); }
     }
   }

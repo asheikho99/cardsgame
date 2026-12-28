@@ -1,6 +1,6 @@
 // The match itself: the painters, the target card, the played card, the hand, the easel, and calling a card fake or real.
-import { type Card, cardName } from '../game/cards';
-import { type Match, type Player, isFake, isIn } from '../game/rules';
+import { type Card, cardName, kindOf } from '../game/cards';
+import { type Match, type Player, isFake, isIn, isSpoiled, undecided } from '../game/rules';
 import type { Session } from '../net/session';
 import { unpack } from '../paint/pack';
 import { H, type Op, W } from '../paint/glyphs';
@@ -8,6 +8,7 @@ import { context, freshCard, paintedCard } from '../paint/render';
 import { type Screen, copyCanvas, drawing, face, h, lives, openDialog } from './dom';
 import { type Easel, createEasel } from './easel';
 import { showRules } from './help';
+import { createLog } from './log';
 import { setSound, soundOn, tick } from './sound';
 
 const WIPE_AT = 900, WIPE_FOR = 1700; // within the 3.6 seconds the rules give the reveal
@@ -53,9 +54,9 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   const seats = h('div', { class: 'seats' });
   const target = h('div', { class: 'slot' }), played = h('div', { class: 'slot' });
   const say = h('p', { class: 'say' }), more = h('p', { class: 'more' });
-  const choices = h('div', { class: 'choices' });
+  const ask = h('div', { class: 'ask' }), voters = h('ul', { class: 'voters', 'aria-label': 'Votes' }), choices = h('div', { class: 'choices' }, ask, voters);
   const me = h('div', { class: 'me' }), hand = h('div', { class: 'hand' });
-  const bar = h('i', {}), seconds = h('b', {}), clock = h('div', { class: 'clock', role: 'timer' }, h('span', { class: 'track' }, bar), seconds);
+  const bar = h('i', {}), kind = h('em', {}), seconds = h('b', {}), clock = h('div', { class: 'clock', role: 'timer' }, h('span', { class: 'track' }, bar, kind), seconds);
   const round = h('span', { class: 'round' });
   const whose = h('div', { class: 'whose', hidden: true }); // whose turn it is, in big letters
   const center = h('section', { class: 'center' }, whose,
@@ -70,10 +71,11 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   };
   showSpeaker();
   const news = h('div', { class: 'news', 'aria-hidden': 'true', hidden: true }); // the words in the middle say it to screen readers
+  const log = createLog();
   const leave = () => openDialog('Leave this match?', [h('p', {}, 'While the others are still playing, you can come back with the same room ID from this tab.')], [{ text: 'Stay' }, { text: 'Leave', kind: 'red', run: quit }]);
   const el = h('main', { class: 'table' },
-    h('header', {}, round, clock, h('div', { class: 'row' }, speaker, h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'), h('button', { type: 'button', class: 'link', onclick: leave }, 'Leave'))),
-    seats, center, h('footer', {}, me, hand), news);
+    h('header', {}, round, clock, h('div', { class: 'row' }, h('button', { type: 'button', class: 'link log-button', onclick: () => el.classList.toggle('log-open') }, 'Log'), speaker, h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'), h('button', { type: 'button', class: 'link', onclick: leave }, 'Leave'))),
+    seats, center, h('footer', {}, me, hand), log.el, news);
 
   let phase = '', roundShown = '', handShown = '', seatsShown = '', meShown = '', livesShown = 0;
   let sent = ''; // the turn in which this player has already played
@@ -131,7 +133,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   function pick(index: number) {
     const m = session.match!, card = m.players[session.seat]?.hand[index];
     if (card === undefined || !myTurn() || open) return;
-    const easel = createEasel(card, drafts.get(index) ?? []);
+    const easel = createEasel(card, drafts.get(index) ?? [], kindOf(card) === kindOf(m.target));
     const playButton = h('button', { type: 'button', class: 'main', onclick: () => play(index) });
     // The target sits next to the card to look at. It is not part of the easel, so it cannot be copied.
     const box = h('div', { class: 'easel' },
@@ -143,26 +145,34 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     el.append(box);
   }
 
+  /** Names in a row, with you first: "You, Ann and Bob". */
+  function listed(m: Match, ids: readonly number[]): (Node | string)[] {
+    const row = [...ids].sort((a, b) => Number(b === session.seat) - Number(a === session.seat));
+    return row.flatMap((i, k) => [k === 0 ? '' : k === row.length - 1 ? ' and ' : ', ', i === session.seat ? 'You' : h('bdi', {}, m.players[i]?.name ?? 'Someone')]);
+  }
+  const plural = (ids: readonly number[]) => ids.length > 1 || ids[0] === session.seat; // "you lose", but "Ann loses"
+
   // ---- what the screen says -------------------------------------------------------
 
   function words(m: Match): [string, string] {
     const mine = (i: number | undefined) => i === session.seat;
     const name = (i: number | undefined) => m.players[i ?? -1]?.name ?? 'Someone';
-    const by = m.play?.by, accuser = m.doubt?.by, watching = !isIn(m.players[session.seat]);
+    const by = m.play?.by, callers = m.doubt?.by ?? [], who = listed(m, callers).map(x => (typeof x === 'string' ? x : x.textContent)).join(''), many = plural(callers), watching = !isIn(m.players[session.seat]);
     switch (m.phase) {
       case 'target': return [`Match the ${cardName(m.target)}`, 'Everyone plays one card.'];
       case 'turn':
         if (!mine(m.turn)) return [`${name(m.turn)} is at the easel`, watching ? 'You’re out, but you can keep watching.' : m.settings.least ? `Every card takes at least ${m.settings.least} seconds, painted or not.` : ''];
         if (held) return ['Your card is ready', `The others see it in ${Math.max(1, Math.ceil((showsAt() - performance.now()) / 1000))} s, so they can’t tell how long you needed.`];
-        return sent === turnKey() ? ['Playing your card', ''] : ['Pick a card', 'Play it as it is, or paint it to look like the target.'];
+        return sent === turnKey() ? ['Playing your card', ''] : ['Pick a card', 'The right card, untouched, is real. Any paint makes it a fake.'];
       case 'doubt':
-        if (mine(by)) return ['Your card is on the table', 'Waiting for the others to say fake or real.'];
+        if (mine(by)) return ['Your card is on the table', 'Everyone else votes: fake or real?'];
         return [`Is this really the ${cardName(m.target)}?`, `${name(by)} says it is.`];
       case 'believed': return ['Nobody called it a fake', mine(by) && isFake(m) ? 'You got away with a fake.' : 'The card stays on the table.'];
-      case 'reveal': return [mine(accuser) ? 'You say it’s a fake!' : `${name(accuser)} says it’s a fake!`, 'Off comes the paint.'];
+      case 'reveal': return [`${who} ${many ? 'say' : 'says'} it’s a fake!`, 'Off comes the paint.'];
       case 'settled': {
+        if (isSpoiled(m)) return ['It was a fake', `The right card, but with paint on it. ${mine(by) ? 'You lose' : `${name(by)} loses`} a life.`];
         if (m.doubt!.fake) return ['It was a fake', mine(by) ? 'You lose a life and take the card back.' : `${name(by)} loses a life and takes the card back.`];
-        return ['It was real', mine(accuser) ? 'You lose a life and draw a card.' : `${name(accuser)} loses a life and draws a card.`];
+        return ['It was real', `${who} ${many ? 'lose a life and draw a card.' : 'loses a life and draws a card.'}`];
       }
       default: return ['', ''];
     }
@@ -178,12 +188,13 @@ export function tableScreen(session: Session, quit: () => void): Screen {
 
   /** Tells everyone what just happened, in a band across the top: who called what, what it was, and who pays for it. */
   function drawNews(m: Match) {
-    const p = m.play ? m.players[m.play.by] : undefined, a = m.doubt ? m.players[m.doubt.by] : undefined, my = (q: Player) => q === m.players[session.seat];
-    const show = (tone: string, sign: string, title: (Node | string)[], text: (Node | string)[], loser?: Player) => {
+    const p = m.play ? m.players[m.play.by] : undefined, callers = m.doubt?.by ?? [], my = (q: Player) => q === m.players[session.seat];
+    const show = (tone: string, sign: string, title: (Node | string)[], text: (Node | string)[], losers: readonly number[] = []) => {
       news.className = `news ${tone}`;
+      const paying = losers.map(i => { const q = m.players[i]!; return h('div', { class: 'loser is-hurt' }, face(q), losers.length === 1 && lives(q.lives)); });
       news.replaceChildren(h('span', { class: 'sign' }, drawing(`<svg viewBox="0 0 24 24"><path d="${sign}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`)),
         h('div', {}, h('h2', {}, ...title), h('p', {}, ...text)),
-        ...(loser ? [h('div', { class: 'loser is-hurt' }, face(loser), lives(loser.lives))] : []));
+        ...(paying.length ? [h('div', { class: 'losers' }, ...paying, paying.length > 1 && h('b', {}, '−1 ♥ each'))] : []));
       news.hidden = false;
       news.getAnimations().forEach(x => { x.cancel(); x.play(); }); // slides in again for each announcement
     };
@@ -194,22 +205,33 @@ export function tableScreen(session: Session, quit: () => void): Screen {
       const left = p.hand.length, count = left ? `${left} ${left === 1 ? 'card' : 'cards'} left` : 'no cards left';
       show('calm', 'M5 13l5 5L19 7', my(p) ? ['Everyone believed you'] : ['Everyone believed ', name(p)],
         my(p) ? [`${isFake(m) ? 'You got away with a fake! ' : ''}You have ${count}.`] : ['Nobody loses a life. ', name(p), ` has ${count}.`]);
-    } else if (a && m.phase === 'reveal') {
-      show('call', 'M12 4v10M12 19.5v.5', my(a) ? ['You call it a fake!'] : [name(a), ' calls it a fake!'], my(p) ? ['Let’s see what is under your paint.'] : ['Let’s see what is under ', name(p), '’s paint.']);
-    } else if (a && m.phase === 'settled') {
-      const fake = m.doubt!.fake, loser = fake ? p : a, out = loser.out === 'lives';
-      const pays = my(loser) ? `You lose ${out ? 'your last life and are out!' : fake ? 'a life and take the card back.' : 'a life and draw a card.'}` : ` loses ${out ? 'the last life and is out!' : fake ? 'a life and takes the card back.' : 'a life and draws a card.'}`;
-      show(fake ? 'fake' : 'real', fake ? 'M6 6l12 12M18 6L6 18' : 'M5 13l5 5L19 7', [fake ? 'It was a fake!' : 'It was real!'], my(loser) ? [pays] : [name(loser), pays], loser);
+    } else if (m.doubt && m.phase === 'reveal') {
+      show('call', 'M12 4v10M12 19.5v.5', [...listed(m, callers), plural(callers) ? ' call it a fake!' : ' calls it a fake!'], my(p) ? ['Let’s see what is under your paint.'] : ['Let’s see what is under ', name(p), '’s paint.']);
+    } else if (m.doubt && m.phase === 'settled') {
+      const fake = m.doubt.fake, losers = fake ? [m.play!.by] : callers, out = losers.filter(i => m.players[i]!.out === 'lives'), many = plural(losers);
+      const pays = losers.length === 1 && out.length ? (many ? ' lose your last life and are out!' : ' loses the last life and is out!')
+        : fake ? (many ? ' lose a life and take the card back.' : ' loses a life and takes the card back.') : many ? ' lose a life and draw a card.' : ' loses a life and draws a card.';
+      const gone = losers.length > 1 && out.length ? [' ', ...listed(m, out), plural(out) ? ' are out!' : ' is out!'] : [];
+      show(fake ? 'fake' : 'real', fake ? 'M6 6l12 12M18 6L6 18' : 'M5 13l5 5L19 7', [fake ? 'It was a fake!' : 'It was real!'], [isSpoiled(m) ? 'The right card, but painted. ' : '', ...listed(m, losers), pays, ...gone], losers);
     }
   }
+
+  const VOTED = ['doubt', 'reveal', 'settled', 'believed'];
+  type Vote = '' | 'fake' | 'real' | 'voted';
+  /** What a player voted. It stays up until the next turn. Until everyone has voted, the others only see that someone did. */
+  function choice(m: Match, i: number): Vote {
+    if (!m.play || !VOTED.includes(m.phase)) return '';
+    const vote = m.called.includes(i) ? 'fake' : m.passed.includes(i) ? 'real' : '';
+    return vote && m.phase === 'doubt' && i !== session.seat ? 'voted' : vote;
+  }
+  const said = { fake: 'Fake', real: 'Real', voted: 'Voted', '': '' };
 
   function seatNote(m: Match, i: number, p: Player) {
     if (p.out) return p.out === 'left' ? 'Left' : 'Out of lives';
     if (m.phase === 'turn' && m.turn === i) return 'At the easel'; // the same whether they paint or not
     if (m.play?.by === i) return 'Played a card';
-    if (m.doubt?.by === i) return 'Says fake!';
-    if (m.phase === 'doubt' && m.passed.includes(i)) return 'Says real';
-    return '';
+    const c = choice(m, i);
+    return c ? said[c] : m.phase === 'doubt' ? 'Voting…' : '';
   }
 
   function drawSeats(m: Match) {
@@ -230,7 +252,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
       box.className = ['seat', p.out && 'is-out', hurt && 'is-hurt', m.phase === 'turn' && m.turn === i && 'is-turn'].filter(Boolean).join(' ');
       box.style.setProperty('--arc', String(((at - (order.length - 1) / 2) / Math.max(1, (order.length - 1) / 2)) ** 2));
       const count = p.hand.length;
-      const details = [h('b', {}, p.name), lives(p.lives), h('small', {}, `${count} ${count === 1 ? 'card' : 'cards'}`), h('em', { class: m.doubt?.by === i ? 'fake' : m.phase === 'doubt' && m.passed.includes(i) ? 'real' : '' }, String(state[at]![6])), ...(hurt ? [minusOne()] : [])];
+      const details = [h('b', {}, p.name), lives(p.lives), h('small', {}, `${count} ${count === 1 ? 'card' : 'cards'}`), h('em', { class: choice(m, i) || (state[at]![6] === 'Voting…' ? 'wait' : '') }, String(state[at]![6])), ...(hurt ? [minusOne()] : [])];
       if (same) { while (portrait.nextSibling) portrait.nextSibling.remove(); box.append(...details); } else box.replaceChildren(portrait, ...details);
     });
     while (seats.children.length > order.length) seats.lastElementChild!.remove();
@@ -255,21 +277,25 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   }
 
   function drawChoices(m: Match) {
-    const mayDoubt = m.phase === 'doubt' && m.play!.by !== session.seat && isIn(m.players[session.seat]);
-    const answered = mayDoubt && (m.passed.includes(session.seat) || session.acted);
-    const want = !mayDoubt ? '' : answered ? 'waiting' : 'ask';
-    if (choices.dataset.shows === want) return;
-    choices.dataset.shows = want;
-    choices.replaceChildren(...(want === 'ask' ? [
-      h('button', { type: 'button', class: 'red', onclick: () => { session.do({ do: 'doubt' }); update(); } }, 'Fake'),
-      h('button', { type: 'button', class: 'green', onclick: () => { session.do({ do: 'pass' }); update(); } }, 'Real'),
-    ] : want === 'waiting' ? [h('p', {}, 'Waiting for the others.')] : []));
+    const open = m.phase === 'doubt', waiting = open ? undecided(m) : [], want = waiting.includes(session.seat) && !session.acted ? 'ask' : '';
+    if (ask.dataset.shows !== want) { // apart from the list, so a vote by someone else never swaps a button under the mouse
+      ask.dataset.shows = want;
+      ask.replaceChildren(...(want ? [
+        h('button', { type: 'button', class: 'red', onclick: () => { session.do({ do: 'doubt' }); update(); } }, 'Fake'),
+        h('button', { type: 'button', class: 'green', onclick: () => { session.do({ do: 'pass' }); update(); } }, 'Real'),
+      ] : []));
+    }
+    const all = open ? m.players.flatMap((_, i) => (waiting.includes(i) || m.called.includes(i) || m.passed.includes(i) ? [i] : [])) : [];
+    const key = JSON.stringify([all, waiting]);
+    if (voters.dataset.shows === key) return;
+    voters.dataset.shows = key;
+    voters.replaceChildren(...all.map(i => h('li', { class: waiting.includes(i) ? 'wait' : 'voted' }, i === session.seat ? 'You' : h('bdi', {}, m.players[i]!.name))));
   }
 
-  function drawMe(p: Player) {
+  function drawMe(p: Player, mine: Vote) {
     const cards = `${p.hand.length} ${p.hand.length === 1 ? 'card' : 'cards'}`;
     const left = p.out ? 'You’re out' : p.lives === 1 ? 'Last life!' : `${p.lives} lives`;
-    me.replaceChildren(face(p), h('div', { class: 'info' }, h('b', {}, p.name), lives(p.lives), h('p', {}, h('strong', {}, left), h('span', {}, cards))));
+    me.replaceChildren(face(p), h('div', { class: 'info' }, h('b', {}, p.name), lives(p.lives), h('p', {}, h('strong', {}, left), h('span', {}, cards))), h('em', { class: mine }, said[mine]));
     me.classList.toggle('is-out', !!p.out);
     me.classList.toggle('is-last', !p.out && p.lives === 1);
     me.classList.remove('is-hurt');
@@ -281,8 +307,8 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     const p = m.players[session.seat];
     if (!p) return;
     const mineNow = myTurn(), key = `${mineNow}|${p.hand.join()}`;
-    const meKey = JSON.stringify([p.name, p.color, p.animal, p.lives, p.out, p.hand.length, session.faceCount]);
-    if (meKey !== meShown) { meShown = meKey; drawMe(p); }
+    const meKey = JSON.stringify([p.name, p.color, p.animal, p.lives, p.out, p.hand.length, session.faceCount, choice(m, session.seat)]);
+    if (meKey !== meShown) { meShown = meKey; drawMe(p, choice(m, session.seat)); }
     me.classList.toggle('is-turn', mineNow);
     if (key === handShown) return;
     handShown = key;
@@ -305,6 +331,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     drawSeats(m);
     drawChoices(m);
     drawHand(m);
+    log.update(m, session.seat);
   }
 
   update();
@@ -316,6 +343,9 @@ export function tableScreen(session: Session, quit: () => void): Screen {
       const timed = m.phase === 'turn' || m.phase === 'doubt', left = Math.max(0, session.endsAt - t);
       clock.classList.toggle('off', !timed);
       if (timed) {
+        const guess = m.phase === 'doubt', text = guess ? (left > 0 ? 'Guess time' : 'Waiting for votes') : 'Draw time';
+        if (kind.textContent !== text) kind.textContent = text;
+        clock.classList.toggle('guess', guess);
         bar.style.width = `${Math.min(100, (left / Math.max(1, m.ms)) * 100)}%`;
         const s = String(Math.ceil(left / 1000));
         if (seconds.textContent !== s) {

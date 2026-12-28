@@ -1,6 +1,6 @@
 // The Art of Lying, with no screen, network or clock in it. The host runs these functions
 // and sends the resulting Match to everyone, so any other front end can reuse them as they are.
-import { type Card, type Rng, UNFINISHED, drawCard, kindOf, pickKinds } from './cards';
+import { type Card, type Rng, UNFINISHED, dealHand, drawCard, kindOf, pickKinds, shuffled } from './cards';
 
 export const LIVES = 5;
 export const HAND = 7;
@@ -29,10 +29,14 @@ export interface Player {
   hand: Card[];
   out: '' | 'lives' | 'left';
   sneaked: number; // fakes nobody doubted
+  dry?: number; // turns in a row without a card that matches the target
 }
 export interface Play { by: number; card: Card; picture: string }
 /** In seconds. No card is shown before `least` has passed, so the wait does not tell whether it was painted. The players' screens see to that. */
 export interface Settings { paint: number; least: number; doubt: number }
+
+/** One play, for the match log. `real` and `fake` are who voted for what. When nobody called it a fake, what it was stays a secret and `was` is empty. */
+export interface Entry { round: number; by: number; target: Card; real: number[]; fake: number[]; was: '' | 'fake' | 'real' }
 
 export interface Match {
   host: string;
@@ -51,8 +55,10 @@ export interface Match {
   queue: number[];
   play: Play | null;
   passed: number[];
-  doubt: { by: number; fake: boolean } | null;
+  called: number[]; // who voted that it is a fake, like `passed` for real
+  doubt: { by: number[]; fake: boolean } | null; // once everyone has voted, if anyone called it a fake
   winner: number;
+  log: Entry[]; // the oldest first
 }
 
 export type Action =
@@ -64,7 +70,7 @@ export function createMatch(host: string): Match {
   return {
     host, epoch: 1, v: 1, k: 1, phase: 'lobby', ms: 0,
     settings: { paint: LIMITS.paint.start, least: LIMITS.least.start, doubt: LIMITS.doubt.start },
-    players: [], kinds: [], round: 0, target: 0, first: -1, turn: -1, queue: [], play: null, passed: [], doubt: null, winner: -1,
+    players: [], kinds: [], round: 0, target: 0, first: -1, turn: -1, queue: [], play: null, passed: [], called: [], doubt: null, winner: -1, log: [],
   };
 }
 
@@ -72,7 +78,10 @@ const go = (m: Match, phase: Phase, ms = 0) => { m.k++; m.phase = phase; m.ms = 
 export const seatOf = (m: Match, id: string) => m.players.findIndex(p => p.id === id);
 export const isIn = (p: Player | undefined): p is Player => !!p && !p.out;
 export const inGame = (m: Match) => m.phase !== 'lobby' && m.phase !== 'over';
-export const isFake = (m: Match) => !!m.play && kindOf(m.play.card) !== kindOf(m.target);
+/** Only a matching card that was played untouched is real. Any paint makes it a fake, even when it ends up looking right. */
+export const isFake = (m: Match) => !!m.play && (m.play.picture !== '' || kindOf(m.play.card) !== kindOf(m.target));
+/** The right card, but painted on. */
+export const isSpoiled = (m: Match) => isFake(m) && kindOf(m.play!.card) === kindOf(m.target);
 const alive = (m: Match) => m.players.flatMap((p, i) => (isIn(p) ? [i] : []));
 
 // ---- the lobby --------------------------------------------------------------
@@ -119,7 +128,7 @@ export function leave(m: Match, id: string, rng: Rng): boolean {
   p.out = 'left';
   if (alive(m).length <= 1) finish(m);
   else if (m.phase === 'turn' && m.turn === at) nextTurn(m, rng);
-  else if (m.phase === 'doubt') closeDoubtsIfDone(m);
+  else if (m.phase === 'doubt') countVotes(m);
   return true;
 }
 
@@ -142,9 +151,9 @@ export function start(m: Match, rng: Rng): boolean {
   m.kinds = pickKinds(rng);
   for (const p of m.players) {
     p.lives = LIVES; p.out = ''; p.sneaked = 0;
-    p.hand = Array.from({ length: HAND }, () => drawCard(m.kinds, rng));
+    p.hand = dealHand(m.kinds, HAND, rng); p.dry = 0;
   }
-  m.round = 0; m.winner = -1;
+  m.round = 0; m.winner = -1; m.log = [];
   m.first = Math.floor(rng() * m.players.length) - 1;
   nextRound(m, rng);
   return true;
@@ -155,7 +164,7 @@ export function reset(m: Match): boolean {
   if (m.phase === 'lobby') return false;
   m.players = m.players.filter(p => p.out !== 'left');
   for (const p of m.players) { p.hand = []; p.out = ''; p.lives = LIVES; p.sneaked = 0; }
-  m.play = null; m.doubt = null; m.queue = []; m.passed = []; m.turn = -1; m.winner = -1; m.round = 0;
+  m.play = null; m.doubt = null; m.queue = []; m.passed = []; m.called = []; m.turn = -1; m.winner = -1; m.round = 0; m.log = [];
   go(m, 'lobby');
   return true;
 }
@@ -168,17 +177,23 @@ function finish(m: Match) {
   go(m, 'over');
 }
 
-// The target is drawn at random, leaning towards cards that about half the painters really hold.
+const holds = (p: Player, kind: Card) => p.hand.some(c => kindOf(c) === kind);
+/** How often someone should hold the target, by how many turns in a row they did not. */
+const LUCK = [0.6, 0.85, 1];
+/**
+ * Picks the target from what everyone holds. A coin for each player says whether they should have a match, and the card
+ * that fits those best is it. The coins are apart from each other, so your own hand says nothing about anyone else's.
+ */
 function pickTarget(m: Match, rng: Rng): Card {
-  const players = alive(m);
-  const weights = m.kinds.map(k => {
-    if (kindOf(m.target) === k && m.round > 1) return 0;
-    const holders = players.filter(i => m.players[i]!.hand.some(c => kindOf(c) === k)).length;
-    return Math.exp(-((holders - players.length / 2) ** 2) * 1.2) + 0.02;
-  });
-  let r = rng() * weights.reduce((a, b) => a + b, 0);
-  const at = weights.findIndex(w => (r -= w) < 0);
-  return (UNFINISHED + Math.floor(rng() * (100 - UNFINISHED))) * 100 + m.kinds[at < 0 ? 0 : at]!; // drawn in a new way each round, and always complete
+  const wishes = m.queue.map(i => { const p = m.players[i]!, dry = p.dry ?? 0; return { p, dry, match: rng() < LUCK[Math.min(dry, LUCK.length - 1)]! }; });
+  let best = -1, kind = m.kinds[0]!;
+  for (const k of shuffled(m.kinds, rng)) {
+    if (k === kindOf(m.target)) continue; // never the same one twice in a row
+    const score = wishes.reduce((sum, w) => sum + (holds(w.p, k) === w.match ? 1 + w.dry : 0), 0);
+    if (score > best) { best = score; kind = k; }
+  }
+  for (const { p, dry } of wishes) p.dry = holds(p, kind) ? 0 : dry + 1;
+  return (UNFINISHED + Math.floor(rng() * (100 - UNFINISHED))) * 100 + kind; // drawn in a new way each round, and always complete
 }
 
 function nextRound(m: Match, rng: Rng) {
@@ -188,12 +203,12 @@ function nextRound(m: Match, rng: Rng) {
   do m.first = (m.first + 1) % n; while (!players.includes(m.first));
   m.queue = Array.from({ length: n }, (_, i) => (m.first + i) % n).filter(i => players.includes(i));
   m.target = pickTarget(m, rng);
-  m.play = null; m.doubt = null; m.passed = []; m.turn = -1;
+  m.play = null; m.doubt = null; m.passed = []; m.called = []; m.turn = -1;
   go(m, 'target', 2800);
 }
 
 function nextTurn(m: Match, rng: Rng) {
-  m.play = null; m.doubt = null; m.passed = [];
+  m.play = null; m.doubt = null; m.passed = []; m.called = [];
   while (m.queue.length && !isIn(m.players[m.queue[0]!])) m.queue.shift();
   const next = m.queue.shift();
   if (next === undefined) return nextRound(m, rng);
@@ -207,12 +222,23 @@ function afterPlay(m: Match, rng: Rng) {
   else nextTurn(m, rng);
 }
 
-function closeDoubtsIfDone(m: Match) {
-  const waiting = alive(m).filter(i => i !== m.play?.by && !m.passed.includes(i));
-  if (!waiting.length) believe(m);
+/** Who still has to vote. The match waits for all of them, also when the time is up. */
+export const undecided = (m: Match) => alive(m).filter(i => i !== m.play?.by && !m.passed.includes(i) && !m.called.includes(i));
+
+function countVotes(m: Match) {
+  if (undecided(m).length) return;
+  if (!m.called.length) { believe(m); return; }
+  m.doubt = { by: [...m.called], fake: isFake(m) };
+  go(m, 'reveal', 3600);
+}
+
+function note(m: Match) {
+  (m.log ??= []).push({ round: m.round, by: m.play!.by, target: m.target, real: [...m.passed], fake: [...m.called], was: !m.doubt ? '' : m.doubt.fake ? 'fake' : 'real' });
+  if (m.log.length > 60) m.log.shift(); // the whole match is sent after every change
 }
 
 function believe(m: Match) {
+  note(m);
   if (isFake(m)) m.players[m.play!.by]!.sneaked++;
   go(m, 'believed', 2300);
 }
@@ -223,31 +249,29 @@ export function act(m: Match, id: string, a: Action): boolean {
   if (!isIn(p)) return false;
   if (a.do === 'play') {
     if (m.phase !== 'turn' || m.turn !== at || p.hand[a.index] !== a.card) return false;
-    const picture = typeof a.picture === 'string' && a.picture.length <= MAX_PICTURE ? a.picture : '';
+    const picture = typeof a.picture === 'string' && a.picture.length <= MAX_PICTURE ? a.picture : '?'; // unreadable, but still paint
     p.hand.splice(a.index, 1);
     m.play = { by: at, card: a.card, picture };
-    m.passed = [];
+    m.passed = []; m.called = []; m.doubt = null;
     go(m, 'doubt', m.settings.doubt * 1000);
     return true;
   }
   if (m.phase !== 'doubt' || !m.play || m.play.by === at) return false;
-  if (a.do === 'doubt') {
-    m.doubt = { by: at, fake: isFake(m) };
-    go(m, 'reveal', 3600);
-    return true;
-  }
-  if (m.passed.includes(at)) return false;
-  m.passed.push(at);
-  closeDoubtsIfDone(m);
+  if (!undecided(m).includes(at)) return false; // a vote is final
+  (a.do === 'doubt' ? m.called : m.passed).push(at);
+  countVotes(m);
   return true;
 }
 
 function settle(m: Match, rng: Rng) {
   const { by, fake } = m.doubt!;
-  const loser = m.players[fake ? m.play!.by : by]!;
-  loser.hand.push(fake ? m.play!.card : drawCard(m.kinds, rng));
-  loser.lives--;
-  if (loser.lives <= 0 && !loser.out) loser.out = 'lives';
+  for (const i of fake ? [m.play!.by] : by) { // everyone who was wrong to call it a fake pays
+    const loser = m.players[i]!;
+    loser.hand.push(fake ? m.play!.card : drawCard(m.kinds, rng));
+    loser.lives--;
+    if (loser.lives <= 0 && !loser.out) loser.out = 'lives';
+  }
+  note(m);
   go(m, 'settled', 4200);
 }
 
@@ -259,7 +283,7 @@ export function expire(m: Match, rng: Rng): boolean {
       const p = m.players[m.turn]!, index = Math.floor(rng() * p.hand.length);
       return act(m, p.id, { do: 'play', index, card: p.hand[index]!, picture: '' });
     }
-    case 'doubt': believe(m); return true;
+    case 'doubt': return false; // it goes on when everyone has voted
     case 'reveal': settle(m, rng); return true;
     case 'believed': case 'settled': afterPlay(m, rng); return true;
     default: return false;

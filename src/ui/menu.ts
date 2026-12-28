@@ -86,7 +86,7 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void, 
       },
     };
   };
-  const paint = setting('paint', 'Painting time', 'The longest a turn can take'), least = setting('least', 'Minimum turn time', 'Cards that are ready sooner wait'), doubt = setting('doubt', 'Guessing time', 'To call a card fake or real');
+  const paint = setting('paint', 'Painting time', 'The longest a turn can take'), least = setting('least', 'Minimum turn time', 'Cards that are ready sooner wait'), doubt = setting('doubt', 'Guessing time', 'Then it waits for the last votes');
   const invite = links ? copier('Copy invite link', location.href.split('#')[0] + '#' + session.room) : null;
   const start = h('button', { type: 'button', class: 'main start', onclick: () => session.start() });
   const hint = h('p', { class: 'hint', role: 'status' });

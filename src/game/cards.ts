@@ -19,7 +19,7 @@ export const cardName = (c: Card) => `${valueOf(c)} of ${suitOf(c).many}`;
 export const isCard = (c: unknown): c is Card =>
   Number.isInteger(c) && (c as number) >= 0 && (c as number) < 10000 && valueOf(c as number) > 0 && suitIndex(c as number) < SUITS.length;
 
-/** The first of the 100 ways to draw a card have symbols that are only begun. The player is meant to finish them. It is still the same card. */
+/** The first of the 100 ways to draw a card have symbols that are only begun. It is still the same card, and real as long as nobody finishes it. */
 export const UNFINISHED = 35;
 export const isUnfinished = (c: Card) => Math.floor(c / 100) < UNFINISHED;
 
@@ -44,3 +44,7 @@ export function pickKinds(rng: Rng): Card[] {
 
 export const drawCard = (kinds: readonly Card[], rng: Rng): Card =>
   Math.floor(rng() * 100) * 100 + kinds[Math.floor(rng() * kinds.length)]!;
+
+/** A first hand has no card twice, so that it covers as many targets as it can. */
+export const dealHand = (kinds: readonly Card[], size: number, rng: Rng): Card[] =>
+  shuffled(kinds, rng).slice(0, size).map(k => Math.floor(rng() * 100) * 100 + k);
