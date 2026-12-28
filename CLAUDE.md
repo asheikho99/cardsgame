@@ -32,6 +32,7 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - Every card looks drawn by hand, the target too, so a painted card does not stand out. Nothing on screen may give a fake away:
   no paper texture for the eraser to remove, no bristle lines in the strokes, and no sign of whether or how long someone painted.
 - About a third of the dealt cards have one or both symbols only half drawn, for the player to finish. They count as real. The target is always complete.
+- Players can draw their own avatar on the menu or in the lobby. Whoever does not is one of the six animals. A drawing still on the pad when the match starts is kept.
 - Nobody plays on a phone. The phone layout exists but does not need upkeep.
 - Painting tools: ten paint pots and no color mixer (tried and dropped), ready-made symbols of the four suits, brush, eraser, copy, paste, and selecting, moving and turning with the mouse.
 - Online multiplayer by random room ID. Main menu: create a match, join a match, set a nickname and a color.
@@ -59,13 +60,14 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - `src/paint/glyphs.ts`, `render.ts`: card art and painting operations (`Op`). `byHand` makes the printed cards unsteady; the card number picks one of 100 versions. The same operations draw the same picture everywhere.
 - `src/paint/pack.ts`: a painted card as short text, for `Play.picture`. `unpack` checks everything, because it comes from another player.
 - `src/main.ts`: the player's id, joining and leaving rooms, and which screen shows. Every change to the match calls `update()` on that screen.
-- `src/ui/menu.ts`, `table.ts`, `easel.ts`, `over.ts`: the menu and lobby, the match, the painting tools, and the end screen. `dom.ts` has the helpers.
+- `src/ui/menu.ts`, `table.ts`, `easel.ts`, `over.ts`: the menu and lobby, the match, the painting tools, and the end screen. `avatar.ts` is the pad for drawing an avatar. `dom.ts` has the helpers.
+- Drawn faces are not part of the match. Each session keeps them in `faces`, shows its own when it opens a room, and asks for the ones it is missing.
   The easel passes each operation through `pack` and `unpack` first, so the painter sees exactly what the others will.
 - `src/ui/animals.ts`, `colors.ts`: the characters, the 8 player colors and the 10 paint pots.
 
 ## Tested
 
-- 36 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
+- 39 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
 - By script in Chrome: whole matches in tabs and through the real Supabase project, every painting tool, time running out,
   reloading as host, wrong room IDs, late arrivals, duplicated tabs, six players, and phone and small window sizes.
 

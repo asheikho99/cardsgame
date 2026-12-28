@@ -37,10 +37,14 @@ export const ANIMALS: readonly { name: string; scarf: string; arm: string; art: 
     <path d="M54 76H66L60 83Z" fill="#e79aa8"/><path d="M60 83C58 92 48 92 46 87M60 83C62 92 72 92 74 87" stroke="#e8e3ee" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M12 72L32 76M10 84L32 82M108 72L88 76M110 84L88 82" stroke="#cfc9d8" stroke-width="1.8" stroke-linecap="round"/>` },
 ];
 
+const brushArm = (arm: string, color: string) => `<g class="arm"><path d="M104 150C112 132 104 120 92 112" stroke="${arm}" stroke-width="17" stroke-linecap="round" fill="none"/><path d="M90 116L62 84" stroke="#8a5a32" stroke-width="6" stroke-linecap="round"/><path d="M64 86L52 72C50 80 54 88 60 90Z" fill="${color}"/></g>`;
+/** A face the player drew, in a frame of their color. */
+export const drawnPortrait = (image: string, color: string) => `<svg class="animal" viewBox="-4 -12 128 152" role="img" aria-label="Own drawing"><rect y="20" width="120" height="120" rx="25" fill="${color}"/><image x="6" y="26" width="108" height="108" href="${image}"/>${brushArm(color, color)}</svg>`;
+
 export function portrait(animal: number, color: string) {
   const a = ANIMALS[animal % ANIMALS.length]!, dark = `color-mix(in srgb, ${color} 76%, #000)`;
   return `<svg class="animal" viewBox="-4 -12 128 152" role="img" aria-label="${a.name}">
     <path d="M8 140C10 108 36 98 60 98S110 108 112 140Z" fill="${color}"/><path d="M70 98C94 100 110 110 112 140H84C86 122 82 108 70 98Z" style="fill:${dark}"/>
     <path d="M38 98C48 110 72 110 82 98L78 90H42Z" fill="${a.scarf}"/>${a.art}
-    <g class="arm"><path d="M104 150C112 132 104 120 92 112" stroke="${a.arm}" stroke-width="17" stroke-linecap="round" fill="none"/><path d="M90 116L62 84" stroke="#8a5a32" stroke-width="6" stroke-linecap="round"/><path d="M64 86L52 72C50 80 54 88 60 90Z" fill="${color}"/></g></svg>`;
+    ${brushArm(a.arm, color)}</svg>`;
 }

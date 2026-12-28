@@ -1,7 +1,7 @@
 // Draws cards and painting operations. The same operations give the same picture on every screen.
 import type { Card } from '../game/cards';
 import { type Box, H, type Op, PAPER, STAMP, W, cardArt, stampArt } from './glyphs';
-import { simplify, snap } from './pack';
+import { simplify, snap, unpack } from './pack';
 
 export const PX = 2; // canvas pixels per card unit
 export const hex = (n: number) => '#' + (n & 0xffffff).toString(16).padStart(6, '0');
@@ -42,6 +42,32 @@ export function drawStroke(x: CanvasRenderingContext2D, op: Extract<Op, { p: num
   x.lineWidth = op.w;
   trace(x, op.p);
   x.stroke();
+}
+
+/** The side of the square that faces are drawn on. */
+export const FACE = 200;
+/** Reads a packed face. It comes from another player, so anything that is not a stroke is left out. */
+export const strokesOf = (face: string) => (face ? unpack(face)?.ops ?? [] : []).filter((op): op is Extract<Op, { p: number[] }> => 'p' in op);
+export function faceCanvas(strokes: readonly Extract<Op, { p: number[] }>[]) {
+  const c = blankCanvas(FACE * PX, FACE * PX), x = context(c);
+  x.scale(PX, PX);
+  x.beginPath();
+  x.roundRect(0, 0, FACE, FACE, 34);
+  x.fillStyle = hex(PAPER);
+  x.fill();
+  x.globalCompositeOperation = 'source-atop'; // paint stays inside the round corners
+  for (const s of strokes) drawStroke(x, s);
+  return c;
+}
+const faceImages = new Map<string, string>();
+/** A drawn face as an image address, or empty text when there is none. */
+export function faceImage(face: string) {
+  let image = faceImages.get(face);
+  if (image === undefined) {
+    const strokes = strokesOf(face);
+    faceImages.set(face, image = strokes.length ? faceCanvas(strokes).toDataURL() : '');
+  }
+  return image;
 }
 
 export function cutOut(from: HTMLCanvasElement, [x, y, w, h]: Box) {

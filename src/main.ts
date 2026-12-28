@@ -4,7 +4,7 @@ import './ui/style.css';
 import { MAX_PLAYERS } from './game/rules';
 import { type Profile, Session, cleanRoom, heartbeat, randomRoom } from './net/session';
 import type { Transport } from './net/transport';
-import { type Screen, h } from './ui/dom';
+import { type Screen, h, useFaces } from './ui/dom';
 import { lobbyScreen, menuScreen, waitScreen } from './ui/menu';
 import { overScreen } from './ui/over';
 import { tableScreen } from './ui/table';
@@ -30,10 +30,15 @@ async function claimId() {
 }
 function savedProfile(): Profile {
   try {
-    const p = JSON.parse(localStorage.getItem('smudge:profile') ?? '') as Profile;
-    if (typeof p.name === 'string' && Number.isInteger(p.color)) return p;
+    const p = JSON.parse(sessionStorage.getItem('smudge:profile') ?? localStorage.getItem('smudge:profile') ?? '') as Profile;
+    if (typeof p.name === 'string' && Number.isInteger(p.color)) return { ...p, face: typeof p.face === 'string' ? p.face : '' };
   } catch { /* nothing saved yet */ }
   return { name: '', color: Math.floor(Math.random() * 8) };
+}
+function save(p: Profile) {
+  profile = p;
+  // For the next visit, and for this tab, so that two tabs do not swap faces when one is reloaded.
+  try { for (const store of [localStorage, sessionStorage]) store.setItem('smudge:profile', JSON.stringify(p)); } catch { /* it still works for this visit */ }
 }
 
 // ---- rooms ---------------------------------------------------------------------------
@@ -54,6 +59,7 @@ async function enter(room: string, create: boolean) {
   if (create) sessionStorage.setItem('smudge:made', room);
   history.replaceState(null, '', `#${room}`);
   s.onChange = queue;
+  useFaces(s.faces);
   queue();
   try {
     const t = await transport();
@@ -107,16 +113,19 @@ function render() {
   showing = next;
   screen?.close?.();
   const leave = () => quit();
-  screen = !s ? menuScreen(profile, cleanRoom(location.hash), message, start)
+  screen = !s ? menuScreen(profile, cleanRoom(location.hash), message, start, keepFace)
     : next === 'wait' ? waitScreen(waiting, leave)
-    : next === 'lobby' ? lobbyScreen(s, links, leave)
+    : next === 'lobby' ? lobbyScreen(s, links, leave, keepFace)
     : next === 'over' ? overScreen(s, leave)
     : tableScreen(s, leave);
   app.replaceChildren(screen.el);
 }
+function keepFace(face: string) {
+  save({ ...profile, face });
+  session?.setFace(face);
+}
 function start(p: Profile, room: string | null) {
-  profile = p;
-  localStorage.setItem('smudge:profile', JSON.stringify(p));
+  save(p);
   void enter(room ?? randomRoom(), !room);
 }
 

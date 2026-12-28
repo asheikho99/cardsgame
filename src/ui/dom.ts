@@ -1,6 +1,7 @@
 // Small helpers for building the screens.
 import { type Player, LIVES } from '../game/rules';
-import { portrait } from './animals';
+import { faceImage } from '../paint/render';
+import { drawnPortrait, portrait } from './animals';
 import { PLAYER_COLORS } from './colors';
 
 export interface Screen {
@@ -35,7 +36,14 @@ export function drawing(markup: string): Element {
 }
 
 export const playerColor = (color: number) => PLAYER_COLORS[color] ?? PLAYER_COLORS[0];
-export const face = (p: Pick<Player, 'animal' | 'color'>) => drawing(portrait(Math.abs(Math.trunc(Number(p.animal) || 0)), playerColor(p.color)));
+let faces: ReadonlyMap<string, string> = new Map();
+/** Tells the screens where to find the faces that players drew themselves. */
+export const useFaces = (from: ReadonlyMap<string, string>) => { faces = from; };
+/** What the player drew, or otherwise their animal. */
+export function face(p: Pick<Player, 'id' | 'animal' | 'color'>) {
+  const image = faceImage(faces.get(p.id) ?? ''), color = playerColor(p.color);
+  return drawing(image ? drawnPortrait(image, color) : portrait(Math.abs(Math.trunc(Number(p.animal) || 0)), color));
+}
 
 const heart = (full: boolean) => `<svg viewBox="-1 -1 26 24" class="life${full ? '' : ' empty'}"><path d="M12 21C5 15 1 11.3 1 6.9 1 3.6 3.6 1 6.8 1 8.9 1 10.9 2.1 12 3.9 13.1 2.1 15.1 1 17.2 1 20.4 1 23 3.6 23 6.9 23 11.3 19 15 12 21Z"/></svg>`;
 export function lives(n: number) {
@@ -57,4 +65,5 @@ export function openDialog(title: string, body: Child[], buttons: { text: string
   box.addEventListener('close', () => box.remove());
   document.body.append(box);
   box.showModal();
+  return box;
 }

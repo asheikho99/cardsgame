@@ -147,7 +147,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
 
   function drawSeats(m: Match) {
     const n = m.players.length, order = Array.from({ length: n - 1 }, (_, i) => (Math.max(0, session.seat) + 1 + i) % n);
-    const state = order.map(i => { const p = m.players[i]!; return [p.name, p.color, p.animal, p.lives, p.hand.length, p.out, seatNote(m, i, p)]; });
+    const state = order.map(i => { const p = m.players[i]!; return [p.name, p.color, p.animal, p.lives, p.hand.length, p.out, seatNote(m, i, p), session.faceCount]; });
     const next = JSON.stringify(state);
     if (next === seatsShown) return;
     const old = seatsShown ? JSON.parse(seatsShown) as typeof state : [];
@@ -156,7 +156,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
       if (JSON.stringify(old[at]) === JSON.stringify(state[at])) return;
       const p = m.players[i]!;
       let box = seats.children[at] as HTMLElement | undefined;
-      const same = box && old[at] && old[at]![1] === p.color && old[at]![2] === p.animal;
+      const same = box && old[at] && old[at]![1] === p.color && old[at]![2] === p.animal && old[at]![7] === session.faceCount;
       if (!box) seats.append(box = h('div', {}));
       const portrait = same ? box.firstElementChild! : face(p); // kept in place, so its animation does not restart
       box.className = ['seat', p.out && 'is-out', m.phase === 'turn' && m.turn === i && 'is-turn'].filter(Boolean).join(' ');
@@ -210,7 +210,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     const p = m.players[session.seat];
     if (!p) return;
     const mineNow = myTurn(), key = `${mineNow}|${p.hand.join()}`;
-    const meKey = JSON.stringify([p.name, p.color, p.animal, p.lives, p.out, p.hand.length]);
+    const meKey = JSON.stringify([p.name, p.color, p.animal, p.lives, p.out, p.hand.length, session.faceCount]);
     if (meKey !== meShown) { meShown = meKey; drawMe(p); }
     me.classList.toggle('is-turn', mineNow);
     if (key === handShown) return;

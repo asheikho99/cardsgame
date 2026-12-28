@@ -1,9 +1,11 @@
 // The main menu, the lobby, and the short waits in between.
 import { type Settings, LIMITS, MAX_PLAYERS, MIN_PLAYERS } from '../game/rules';
 import { type Profile, type Session, cleanRoom } from '../net/session';
-import { freshCard } from '../paint/render';
+import { faceImage, freshCard } from '../paint/render';
+import { drawnPortrait } from './animals';
+import { openStudio } from './avatar';
 import { PLAYER_COLORS } from './colors';
-import { type Screen, copyCanvas, face, h, openDialog } from './dom';
+import { type Screen, copyCanvas, drawing, face, h, openDialog, playerColor } from './dom';
 import { showRules } from './help';
 
 const COLOR_NAMES = ['Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink'];
@@ -13,17 +15,25 @@ function hero() {
   return h('div', { class: 'hero', 'aria-hidden': 'true' }, ...cards.map((c, i) => h('div', { class: 'card', style: `--i:${i - 1.5}` }, copyCanvas(c))));
 }
 
-export function menuScreen(profile: Profile, room: string, message: string, go: (p: Profile, room: string | null) => void): Screen {
+export function menuScreen(profile: Profile, room: string, message: string, go: (p: Profile, room: string | null) => void, keepFace: (face: string) => void): Screen {
   const name = h('input', { type: 'text', maxlength: 16, value: profile.name, placeholder: 'Your nickname', autocomplete: 'nickname', 'aria-label': 'Nickname' });
-  let color = profile.color;
+  let color = profile.color, drawn = profile.face ?? '', studio: ReturnType<typeof openStudio> | null = null;
+  const tile = h('button', { type: 'button', class: 'tile', onclick: () => { studio = openStudio(drawn, playerColor(color), f => { drawn = f; keepFace(f); showTile(); }); } });
+  const showTile = () => {
+    const image = faceImage(drawn), label = image ? 'Change your avatar' : 'Draw your avatar';
+    tile.title = label;
+    tile.setAttribute('aria-label', label);
+    tile.replaceChildren(image ? drawing(drawnPortrait(image, playerColor(color))) : label);
+  };
+  showTile();
   const colors = PLAYER_COLORS.map((c, i) => h('button', {
     type: 'button', class: 'swatch big', style: `--c:${c}`, title: COLOR_NAMES[i], 'aria-label': COLOR_NAMES[i], 'aria-pressed': String(i === color),
-    onclick: () => { color = i; colors.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i))); },
+    onclick: () => { color = i; colors.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i))); showTile(); },
   }));
   const code = h('input', { type: 'text', value: room, placeholder: 'Room ID', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', class: 'code', 'aria-label': 'Room ID' });
   const error = h('p', { class: 'error', role: 'alert' }, message);
   const enter = (join: boolean) => {
-    const me = { name: name.value.replace(/\s+/g, ' ').trim(), color };
+    const me = { name: name.value.replace(/\s+/g, ' ').trim(), color, face: drawn };
     if (!me.name) { error.textContent = 'Choose a nickname first.'; name.focus(); return; }
     // A whole invite link works here too.
     const id = cleanRoom(code.value.includes('#') ? code.value.slice(code.value.lastIndexOf('#')) : code.value);
@@ -35,14 +45,14 @@ export function menuScreen(profile: Profile, room: string, message: string, go: 
     h('h1', {}, 'Smudge'),
     h('p', { class: 'tag' }, 'Play the card honestly, or paint over it and bluff.'),
     h('section', { class: 'panel' },
-      h('label', { class: 'field' }, 'Nickname', name),
+      h('div', { class: 'you' }, h('label', { class: 'field' }, 'Nickname', name), tile),
       h('div', { class: 'field', role: 'group', 'aria-label': 'Your color' }, 'Color', h('div', { class: 'colors' }, ...colors)),
       h('button', { type: 'button', class: room ? '' : 'main', onclick: () => enter(false) }, 'Create a match'),
       h('form', { class: 'join', onsubmit: (e: Event) => { e.preventDefault(); enter(true); } }, code, h('button', { type: 'submit', class: room ? 'main' : '' }, 'Join a match')),
       error),
     h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'));
   queueMicrotask(() => { if (!profile.name) name.focus(); });
-  return { el };
+  return { el, close() { studio?.finish(); } };
 }
 
 export function waitScreen(text: () => string, quit: () => void): Screen {
@@ -53,7 +63,7 @@ export function waitScreen(text: () => string, quit: () => void): Screen {
   };
 }
 
-export function lobbyScreen(session: Session, links: boolean, quit: () => void): Screen {
+export function lobbyScreen(session: Session, links: boolean, quit: () => void, keepFace: (face: string) => void): Screen {
   const players = h('ul', { class: 'players' });
   const copier = (label: string, text: string) => {
     const b = h('button', { type: 'button', onclick: async () => {
@@ -71,18 +81,19 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void):
   const paint = setting('paint', 'Painting time'), least = setting('least', 'Minimum turn time'), doubt = setting('doubt', 'Guessing time');
   const start = h('button', { type: 'button', class: 'main', onclick: () => session.start() }, 'Start the match');
   const hint = h('p', { class: 'hint', role: 'status' });
-  let shown = '';
+  let shown = '', studio: ReturnType<typeof openStudio> | null = null;
+  const draw = () => { studio = openStudio(session.faces.get(session.me) ?? '', playerColor(session.match!.players[session.seat]?.color ?? 0), keepFace); };
 
   const screen: Screen = {
     el: h('main', { class: 'lobby' },
       h('section', { class: 'room' }, h('span', {}, 'Room ID'), h('strong', { class: 'selectable' }, session.room),
-        h('div', { class: 'row' }, copier('Copy ID', session.room), links && copier('Copy invite link', location.href.split('#')[0] + '#' + session.room))),
+        h('div', { class: 'row' }, copier('Copy ID', session.room), links && copier('Copy invite link', location.href.split('#')[0] + '#' + session.room), h('button', { type: 'button', onclick: draw }, 'Draw your avatar'))),
       players,
       h('section', { class: 'panel' }, paint.row, least.row, doubt.row, start, hint),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'), h('button', { type: 'button', class: 'link', onclick: quit }, 'Leave'))),
     update() {
       const m = session.match!, host = session.isHost, enough = m.players.length >= MIN_PLAYERS;
-      const now = JSON.stringify([m.host, m.players.map(p => [p.id, p.name, p.color, p.animal])]);
+      const now = JSON.stringify([m.host, session.faceCount, m.players.map(p => [p.id, p.name, p.color, p.animal])]);
       if (now !== shown) {
         shown = now;
         players.replaceChildren(...Array.from({ length: MAX_PLAYERS }, (_, i) => {
@@ -98,6 +109,7 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void):
       start.disabled = !enough;
       hint.textContent = !enough ? 'You need at least two painters. Send a friend the room ID.' : host ? '' : `Waiting for ${m.players.find(p => p.id === m.host)?.name ?? 'the host'} to start.`;
     },
+    close() { studio?.finish(); }, // the match starts: whatever is on the pad is kept
   };
   screen.update!();
   return screen;

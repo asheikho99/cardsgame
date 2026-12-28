@@ -5,11 +5,15 @@ import type { Rng } from '../game/cards';
 import { type Action, type Match, type Settings, act, createMatch, expire, inGame, leave, reset, seat, seatOf, setSettings, start } from '../game/rules';
 import type { Channel, Transport } from './transport';
 
-export interface Profile { name: string; color: number }
+/** face: what the player drew as their avatar, packed. Without it they are an animal. */
+export interface Profile { name: string; color: number; face?: string }
+export const MAX_FACE = 16_000; // characters
 type Message =
   | { t: 'hi'; profile: Profile }
   | { t: 'match'; m: Match; left: number }
   | { t: 'act'; k: number; a: Action }
+  | { t: 'face'; face: string } // what I look like. Not part of the match, which is sent far more often
+  | { t: 'look'; of: string[] } // asks these players for their faces
   | { t: 'bye' };
 
 const AWAY = 9000; // how long a player may be gone before the match goes on without them
@@ -21,6 +25,9 @@ export class Session {
   /** When the current phase ends, on this device's clock (performance.now). */
   endsAt = 0;
   missing = false; // no such match answered
+  /** The faces that players drew, by player. Empty text means that they have none. */
+  readonly faces = new Map<string, string>();
+  faceCount = 0; // goes up when one of them changes
   onChange: () => void = () => {};
 
   private channel: Channel | null = null;
@@ -31,8 +38,13 @@ export class Session {
   private upSince = 0;
   private openedAt = 0;
   private closed = false;
+  private wasDown = false;
+  private askedAt = 0;
+  private askAgain = 1500;
+  private shownAt = -5000;
 
   constructor(readonly room: string, readonly me: string, private profile: Profile, create: boolean, private rng: Rng = Math.random) {
+    this.faces.set(me, profile.face ?? '');
     if (create) { this.match = createMatch(me); seat(this.match, me, profile.name, profile.color); }
   }
 
@@ -46,6 +58,7 @@ export class Session {
     this.channel = channel;
     this.openedAt = this.upSince = performance.now();
     if (this.isHost) this.publish(false); else this.hello();
+    this.showFace();
   }
 
   close() {
@@ -61,6 +74,11 @@ export class Session {
   setProfile(profile: Profile) {
     this.profile = profile;
     if (this.isHost) this.host(m => seat(m, this.me, profile.name, profile.color)); else this.hello();
+  }
+  setFace(face: string) {
+    this.profile = { ...this.profile, face };
+    this.learnFace(this.me, face);
+    this.showFace();
   }
   configure(s: Partial<Settings>) { if (this.isHost) this.host(m => setSettings(m, s)); }
   start() { if (this.isHost) this.host(m => start(m, this.rng)); }
@@ -82,11 +100,22 @@ export class Session {
   tick(now = performance.now()) {
     const c = this.channel, m = this.match;
     if (!c) return;
-    if (!c.connected()) { this.upSince = now; return; }
+    if (!c.connected()) { this.upSince = now; this.wasDown = true; return; }
+    if (this.wasDown) { // faces may have changed on either side meanwhile
+      this.wasDown = false;
+      this.showFace();
+      this.send({ t: 'look', of: [...this.faces.keys()].filter(id => id !== this.me) });
+    }
     if (!m || (!this.isHost && this.seat < 0)) {
       if (now - this.saidHi > 1500) this.hello();
       if (!m && !this.missing && now - this.openedAt > 7000) { this.missing = true; this.onChange(); }
       if (!m) return;
+    }
+    const unknown = m.players.filter(p => p.out !== 'left' && !this.faces.has(p.id)).map(p => p.id);
+    if (unknown.length && now - this.askedAt > this.askAgain) {
+      this.askedAt = now;
+      this.askAgain = Math.min(30_000, this.askAgain * 1.5);
+      this.send({ t: 'look', of: unknown });
     }
     if (now - this.upSince > TAKEOVER) this.watch(now, new Set(c.present()));
     if (this.isHost) {
@@ -126,6 +155,11 @@ export class Session {
 
   private receive(from: string, message: Message) {
     if (!message || typeof message !== 'object' || this.closed) return;
+    if (message.t === 'face') { this.learnFace(from, message.face); return; }
+    if (message.t === 'look') {
+      if (Array.isArray(message.of) && message.of.includes(this.me) && performance.now() - this.shownAt > 1000) this.showFace();
+      return;
+    }
     const m = this.match;
     if (message.t === 'match') {
       const next = message.m;
@@ -168,6 +202,15 @@ export class Session {
     this.sentAt = performance.now();
     this.send({ t: 'match', m: this.match!, left: Math.max(0, this.endsAt - this.sentAt) });
     if (changed) this.onChange();
+  }
+  private showFace() { this.shownAt = performance.now(); this.send({ t: 'face', face: this.faces.get(this.me) ?? '' }); }
+  private learnFace(id: string, sent: unknown) {
+    const face = typeof sent === 'string' && sent.length <= MAX_FACE ? sent : '';
+    if (this.faces.get(id) === face || (!this.faces.has(id) && this.faces.size >= 40)) return;
+    this.faces.set(id, face);
+    this.faceCount++;
+    this.askAgain = 1500;
+    this.onChange();
   }
   private hello() { this.saidHi = performance.now(); this.send({ t: 'hi', profile: this.profile }); }
   private send(message: Message) { this.channel?.send(message); }

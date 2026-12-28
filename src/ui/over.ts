@@ -31,7 +31,7 @@ export function overScreen(session: Session, quit: () => void): Screen {
         h('table', {}, h('thead', {}, h('tr', {}, ...['Painter', 'Lives', 'Cards left', 'Fakes nobody caught'].map(t => h('th', { scope: 'col' }, t)))), rows),
         wait, foot)),
     update() {
-      const m = session.match!, key = JSON.stringify([m.host, m.winner, m.players.map(p => [p.id, p.out])]);
+      const m = session.match!, key = JSON.stringify([m.host, m.winner, session.faceCount, m.players.map(p => [p.id, p.out])]);
       if (key === shown) return;
       shown = key;
       const w = m.players[m.winner], others = m.players.filter(p => p !== w);

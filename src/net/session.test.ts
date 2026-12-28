@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Session, cleanRoom, randomRoom } from './session';
+import { MAX_FACE, Session, cleanRoom, randomRoom } from './session';
 import { type Channel, type Transport, chunker } from './transport';
 
 // A room in memory that can lose messages, so the tests also cover a bad connection.
@@ -40,6 +40,39 @@ beforeEach(() => {
 });
 afterEach(() => { clearInterval(beat); vi.useRealTimers(); });
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+describe('faces that players drew', () => {
+  const draw = async (t: Transport, id: string, face: string, create = false) => {
+    const s = new Session('ROOM1', id, { name: id, color: 0, face }, create);
+    sessions.push(s);
+    await s.open(t);
+    return s;
+  };
+  it('reach everyone, also those who join later', async () => {
+    const { transport } = hub();
+    const a = await draw(transport, 'a', 'FACE-A', true), b = await draw(transport, 'b', '');
+    await wait(3000);
+    const c = await draw(transport, 'c', 'FACE-C');
+    await wait(3000);
+    for (const s of [a, b, c]) expect([s.faces.get('a'), s.faces.get('b'), s.faces.get('c')]).toEqual(['FACE-A', '', 'FACE-C']);
+    b.setFace('FACE-B');
+    await wait(100);
+    for (const s of [a, b, c]) expect(s.faces.get('b')).toBe('FACE-B');
+  });
+  it('get through a bad connection', async () => {
+    const { transport } = hub(0.4);
+    const a = await draw(transport, 'a', 'FACE-A', true), b = await draw(transport, 'b', 'FACE-B');
+    await wait(60_000);
+    expect([a.faces.get('b'), b.faces.get('a')]).toEqual(['FACE-B', 'FACE-A']);
+  });
+  it('are left out when they are too big', async () => {
+    const { transport } = hub();
+    const a = await draw(transport, 'a', '', true);
+    await draw(transport, 'b', 'x'.repeat(MAX_FACE + 1));
+    await wait(3000);
+    expect(a.faces.get('b')).toBe('');
+  });
+});
 
 describe('a room', () => {
   it('seats friends who join by room ID and keeps everyone on the same match', async () => {
