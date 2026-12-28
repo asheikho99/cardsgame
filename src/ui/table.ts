@@ -72,6 +72,8 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   showSpeaker();
   const news = h('div', { class: 'news', 'aria-hidden': 'true', hidden: true }); // the words in the middle say it to screen readers
   const log = createLog();
+  const peek = h('aside', { class: 'peek' });
+  let peeking = innerWidth >= 1240, peekShown = ''; // where there is room next to the table, it starts open
   const leave = () => openDialog('Leave this match?', [h('p', {}, 'While the others are still playing, you can come back with the same room ID from this tab.')], [{ text: 'Stay' }, { text: 'Leave', kind: 'red', run: quit }]);
   const el = h('main', { class: 'table' },
     h('header', {}, round, clock, h('div', { class: 'row' }, h('button', { type: 'button', class: 'link log-button', onclick: () => el.classList.toggle('log-open') }, 'Log'), speaker, h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'), h('button', { type: 'button', class: 'link', onclick: leave }, 'Leave'))),
@@ -236,7 +238,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
 
   function drawSeats(m: Match) {
     const n = m.players.length, order = Array.from({ length: n - 1 }, (_, i) => (Math.max(0, session.seat) + 1 + i) % n);
-    const state = order.map(i => { const p = m.players[i]!; return [p.name, p.color, p.animal, p.lives, p.hand.length, p.out, seatNote(m, i, p), session.faceCount]; });
+    const state = order.map(i => { const p = m.players[i]!; return [p.name, p.color, p.animal, p.lives, p.hand.length, p.out, seatNote(m, i, p), session.faceCount, p.id === m.dummy]; });
     const next = JSON.stringify(state);
     if (next === seatsShown) return;
     const old = seatsShown ? JSON.parse(seatsShown) as typeof state : [];
@@ -252,11 +254,24 @@ export function tableScreen(session: Session, quit: () => void): Screen {
       box.className = ['seat', p.out && 'is-out', hurt && 'is-hurt', m.phase === 'turn' && m.turn === i && 'is-turn'].filter(Boolean).join(' ');
       box.style.setProperty('--arc', String(((at - (order.length - 1) / 2) / Math.max(1, (order.length - 1) / 2)) ** 2));
       const count = p.hand.length;
-      const details = [h('b', {}, p.name), lives(p.lives), h('small', {}, `${count} ${count === 1 ? 'card' : 'cards'}`), h('em', { class: choice(m, i) || (state[at]![6] === 'Voting…' ? 'wait' : '') }, String(state[at]![6])), ...(hurt ? [minusOne()] : [])];
+      const details = [h('b', {}, p.name), lives(p.lives), h('small', {}, `${count} ${count === 1 ? 'card' : 'cards'}`), h('em', { class: choice(m, i) || (state[at]![6] === 'Voting…' ? 'wait' : '') }, String(state[at]![6])), ...(hurt ? [minusOne()] : []),
+        ...(p.id === m.dummy ? [h('button', { type: 'button', class: 'dummy-tag', title: `Peek at ${p.name}’s cards. ${p.name} can’t see this tag.`, onclick: () => { peeking = !peeking; drawPeek(session.match!); } }, 'Dummy')] : [])];
       if (same) { while (portrait.nextSibling) portrait.nextSibling.remove(); box.append(...details); } else box.replaceChildren(portrait, ...details);
     });
     while (seats.children.length > order.length) seats.lastElementChild!.remove();
     seats.classList.toggle('few', order.length <= 3);
+  }
+
+  /** The dummy's cards, for everyone but the dummy. */
+  function drawPeek(m: Match) {
+    const p = m.dummy && m.dummy !== session.me ? m.players.find(q => q.id === m.dummy) : undefined;
+    if (!peeking || !p || !isIn(p)) peek.remove(); // the dummy's page never holds it, not even hidden
+    else if (!peek.isConnected) log.el.after(peek);
+    const key = p ? `${p.name}|${p.hand.join()}` : '';
+    if (key === peekShown) return;
+    peekShown = key;
+    peek.replaceChildren(...(p ? [h('h2', {}, h('bdi', {}, p.name), '’s cards'), h('p', {}, 'They don’t know you can see them.'),
+      h('div', { class: 'peeked' }, ...p.hand.map(c => h('div', { class: 'card', role: 'img', 'aria-label': cardName(c) }, copyCanvas(freshCard(c)))))] : []));
   }
 
   function drawPhase(m: Match) {
@@ -332,6 +347,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     drawChoices(m);
     drawHand(m);
     log.update(m, session.seat);
+    drawPeek(m);
   }
 
   update();

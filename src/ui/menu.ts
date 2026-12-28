@@ -1,5 +1,5 @@
 // The main menu, the lobby, and the short waits in between.
-import { type Settings, LIMITS, MAX_PLAYERS, MIN_PLAYERS } from '../game/rules';
+import { type Match, LIMITS, MAX_PLAYERS, MIN_PLAYERS, mayBeDummy } from '../game/rules';
 import { type Profile, type Session, cleanRoom } from '../net/session';
 import { faceImage, freshCard } from '../paint/render';
 import { drawnPortrait } from './animals';
@@ -72,7 +72,7 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void, 
     } }, label);
     return b;
   };
-  const setting = (key: keyof Settings, label: string, about: string) => {
+  const setting = (key: keyof typeof LIMITS, label: string, about: string) => {
     const { min, max, step } = LIMITS[key];
     const out = h('output', {});
     const input = h('input', { type: 'range', min, max, step, 'aria-label': label, oninput: () => session.configure({ [key]: Number(input.value) }) });
@@ -87,6 +87,15 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void, 
     };
   };
   const paint = setting('paint', 'Painting time', 'The longest a turn can take'), least = setting('least', 'Minimum turn time', 'Cards that are ready sooner wait'), doubt = setting('doubt', 'Guessing time', 'Then it waits for the last votes');
+  const who = h('div', { class: 'row' }), dummy = h('div', { class: 'dummy', role: 'group', 'aria-label': 'Dummy' }, h('b', {}, 'Dummy'), who, h('small', {}, 'Everyone else sees this player’s cards, and they don’t know it. Only you can see this setting.'));
+  let dummyShown = '';
+  const drawDummy = (m: Match) => {
+    const picks = [['', 'Nobody'], ['random', 'Random'], ...m.players.filter(p => mayBeDummy(m).includes(p.id)).map(p => [p.id, p.name])] as [string, string][];
+    const chosen = picks.some(([id]) => id === m.settings.dummy) ? m.settings.dummy : '', key = JSON.stringify([picks, chosen]);
+    if (key === dummyShown) return;
+    dummyShown = key;
+    who.replaceChildren(...picks.map(([id, name]) => h('button', { type: 'button', class: id === chosen ? 'pick on' : 'pick', 'aria-pressed': String(id === chosen), onclick: () => session.configure({ dummy: id }) }, name)));
+  };
   const invite = links ? copier('Copy invite link', location.href.split('#')[0] + '#' + session.room) : null;
   const start = h('button', { type: 'button', class: 'main start', onclick: () => session.start() });
   const hint = h('p', { class: 'hint', role: 'status' });
@@ -99,7 +108,7 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void, 
       h('section', { class: 'room' }, h('span', {}, 'Room ID'), h('strong', { class: 'selectable' }, ...[...session.room].map(letter => h('span', {}, letter))),
         h('div', { class: 'row' }, invite, copier('Copy ID', session.room))),
       players,
-      h('section', { class: 'settings' }, paint.row, least.row, doubt.row),
+      h('section', { class: 'settings' }, paint.row, least.row, doubt.row, dummy),
       h('div', { class: 'go' }, start, hint)),
     update() {
       const m = session.match!, host = session.isHost, enough = m.players.length >= MIN_PLAYERS;
@@ -119,6 +128,7 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void, 
       paint.update(host, m.settings.paint);
       least.update(host, m.settings.least);
       doubt.update(host, m.settings.doubt);
+      if (host) { drawDummy(m); if (!dummy.isConnected) doubt.row.after(dummy); } else dummy.remove(); // not even hidden: the dummy must not find it
       start.hidden = !host;
       start.disabled = !enough;
       start.textContent = enough ? 'Start the match' : 'Waiting for another painter';

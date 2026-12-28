@@ -218,6 +218,29 @@ describe('the order of turns', () => {
   });
 });
 
+describe('the dummy', () => {
+  const pick = (dummy: string, seed = 1, host = 'p0') => {
+    const m = createMatch(host);
+    for (let i = 0; i < 4; i++) seat(m, 'p' + i, 'P' + i, 0);
+    setSettings(m, { dummy });
+    start(m, seeded(seed));
+    return m;
+  };
+  it('is nobody unless the host wants one, and never the host', () => {
+    expect(pick('').dummy).toBe('');
+    expect(pick('p2').dummy).toBe('p2');
+    expect(pick('p0').dummy).toBe('');
+    expect(pick('stranger').dummy).toBe('');
+    expect(new Set(Array.from({ length: 60 }, (_, i) => pick('random', i).dummy))).toEqual(new Set(['p1', 'p2', 'p3']));
+  });
+  it('is the same player in the next match, unless they left or became the host', () => {
+    const next = (change: (m: Match) => void) => { const m = pick('p2'); change(m); reset(m); expect(m.dummy).toBe(''); start(m, seeded(2)); return m.dummy; };
+    expect(next(() => {})).toBe('p2');
+    expect(next(m => leave(m, 'p2', seeded(3)))).toBe('');
+    expect(next(m => { m.host = 'p2'; })).toBe('');
+  });
+});
+
 describe('the match log', () => {
   it('tells who chose what and how it ended, but keeps an uncaught fake secret', () => {
     const { m, rng } = match(3), fake = play(m, other(m)), by = m.play!.by, [a, b] = [0, 1, 2].filter(i => i !== by);

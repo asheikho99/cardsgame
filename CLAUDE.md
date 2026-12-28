@@ -40,6 +40,8 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
   Votes show when all are in, so nobody can copy. If the card was real, everyone who called it a fake loses a life and draws a card.
 - What each player said (Fake or Real) stays under their panel until the next turn. The match log at the side lists every play with the choices.
   It must not give away a fake that nobody called.
+- Optional, off by default: a dummy. Everyone else sees a tag on that player and all of their cards. The dummy must never find out, so only the host sees the setting,
+  the dummy's own screen shows nothing about it, and How to play does not mention it. It is never the host, who would notice the missing tag.
 - After each play a band across the top tells everyone what happened. When nobody calls a card fake, only its owner learns that it was one.
 - A card can be handed in before the minimum time is up. The button counts down ("Play in 18 s") and the card waits.
 - Players can draw their own avatar on the menu or in the lobby. Whoever does not is one of the six animals. A drawing still on the pad when the match starts is kept.
@@ -79,7 +81,7 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 
 ## Tested
 
-- 44 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
+- 46 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
 - By script in Chrome: whole matches in tabs and through the real Supabase project, every painting tool, time running out,
   reloading as host, wrong room IDs, late arrivals, duplicated tabs, six players, and phone and small window sizes.
 

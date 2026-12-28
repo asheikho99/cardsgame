@@ -33,7 +33,10 @@ export interface Player {
 }
 export interface Play { by: number; card: Card; picture: string }
 /** In seconds. No card is shown before `least` has passed, so the wait does not tell whether it was painted. The players' screens see to that. */
-export interface Settings { paint: number; least: number; doubt: number }
+export interface Settings {
+  paint: number; least: number; doubt: number;
+  dummy: string; // whose cards everyone else may see: a player's id, 'random', or empty for nobody
+}
 
 /** One play, for the match log. `real` and `fake` are who voted for what. When nobody called it a fake, what it was stays a secret and `was` is empty. */
 export interface Entry { round: number; by: number; target: Card; real: number[]; fake: number[]; was: '' | 'fake' | 'real' }
@@ -46,6 +49,7 @@ export interface Match {
   phase: Phase;
   ms: number; // how long this phase lasts, 0 for no limit
   settings: Settings;
+  dummy: string; // the id of this match's dummy. The screens hide it from that player.
   players: Player[];
   kinds: Card[];
   round: number;
@@ -69,7 +73,7 @@ export type Action =
 export function createMatch(host: string): Match {
   return {
     host, epoch: 1, v: 1, k: 1, phase: 'lobby', ms: 0,
-    settings: { paint: LIMITS.paint.start, least: LIMITS.least.start, doubt: LIMITS.doubt.start },
+    settings: { paint: LIMITS.paint.start, least: LIMITS.least.start, doubt: LIMITS.doubt.start, dummy: '' }, dummy: '',
     players: [], kinds: [], round: 0, target: 0, first: -1, turn: -1, queue: [], play: null, passed: [], called: [], doubt: null, winner: -1, log: [],
   };
 }
@@ -132,12 +136,16 @@ export function leave(m: Match, id: string, rng: Rng): boolean {
   return true;
 }
 
+/** Anyone but the host, who knows about the dummy and would notice that the tag is missing. */
+export const mayBeDummy = (m: Match) => m.players.map(p => p.id).filter(id => id !== m.host);
+
 export function setSettings(m: Match, s: Partial<Settings>): boolean {
   if (m.phase !== 'lobby') return false;
   for (const key of ['paint', 'least', 'doubt'] as const) {
     const v = Number(s[key]);
     if (s[key] !== undefined && Number.isFinite(v)) m.settings[key] = Math.min(LIMITS[key].max, Math.max(LIMITS[key].min, Math.round(v)));
   }
+  if (s.dummy !== undefined && (['', 'random'].includes(s.dummy) || mayBeDummy(m).includes(s.dummy))) m.settings.dummy = s.dummy;
   // A turn cannot be shorter than its minimum: the one that was not just set gives way.
   if (s.least !== undefined) m.settings.paint = Math.max(m.settings.paint, m.settings.least);
   else m.settings.least = Math.min(m.settings.least, m.settings.paint);
@@ -153,6 +161,8 @@ export function start(m: Match, rng: Rng): boolean {
     p.lives = LIVES; p.out = ''; p.sneaked = 0;
     p.hand = dealHand(m.kinds, HAND, rng); p.dry = 0;
   }
+  const some = mayBeDummy(m), { dummy } = m.settings;
+  m.dummy = dummy === 'random' ? some[Math.floor(rng() * some.length)]! : some.includes(dummy) ? dummy : '';
   m.round = 0; m.winner = -1; m.log = [];
   m.first = Math.floor(rng() * m.players.length) - 1;
   nextRound(m, rng);
@@ -164,7 +174,7 @@ export function reset(m: Match): boolean {
   if (m.phase === 'lobby') return false;
   m.players = m.players.filter(p => p.out !== 'left');
   for (const p of m.players) { p.hand = []; p.out = ''; p.lives = LIVES; p.sneaked = 0; }
-  m.play = null; m.doubt = null; m.queue = []; m.passed = []; m.called = []; m.turn = -1; m.winner = -1; m.round = 0; m.log = [];
+  m.play = null; m.doubt = null; m.queue = []; m.passed = []; m.called = []; m.turn = -1; m.winner = -1; m.round = 0; m.log = []; m.dummy = '';
   go(m, 'lobby');
   return true;
 }
