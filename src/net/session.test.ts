@@ -172,3 +172,17 @@ describe('small things', () => {
     expect(out).toEqual([message]);
   });
 });
+
+describe('the power-up', () => {
+  it('reaches the host through a bad connection, and leaves the vote open', async () => {
+    const { transport } = hub(0.4), a = await join(transport, 'a', true), b = await join(transport, 'b');
+    await wait(20_000);
+    a.configure({ peek: true });
+    a.start();
+    a.match!.power!.by = 'b';
+    b.peek('a');
+    expect(b.acted).toBe(false);
+    await wait(30_000);
+    expect(a.match!.power!.at).toBe('a');
+  });
+});

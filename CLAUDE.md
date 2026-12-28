@@ -36,14 +36,16 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - The timer bar says "Draw time" (yellow) or "Guess time" (blue), and turns red for the last five seconds.
 - The clock ticks during turns and while the others guess, twice as fast in the last five seconds. The speaker button at the top mutes it.
 - A big label on the edge of the table says whose turn it is: green for your own, yellow for someone else's.
-- Everyone except the painter votes Fake or Real. The match waits for every vote, also when the guess time is up. Only leaving frees the others.
+- Everyone except the painter votes Fake or Real. Whoever has not voted when the guess time is up loses a life (no card) and does not count in the vote.
   Votes show when all are in, so nobody can copy. A fake is caught only if more than half say fake; with a tie its owner gets away with it.
   Everyone who says fake to a real card loses a life and draws a card, also when the others outvote them. So one vote for fake is enough to show what the card was.
 - What each player said (Fake or Real) stays under their panel until the next turn. The match log at the side lists every play with the choices.
   It must not give away a fake that nobody called.
 - The turn order is at the top left: who plays now, who is next, and everyone after that.
-- Optional, off by default: a dummy. Everyone else sees a tag on that player and all of their cards. The dummy must never find out, so only the host sees the setting,
-  the dummy's own screen shows nothing about it, and How to play does not mention it. It is never the host, who would notice the missing tag.
+- Optional, off by default: the Dummy (`peek` in the code). One random player, the host included, can pick someone at any time and see their cards until that player's next card
+  has been voted on, once per match. The card they have on the table counts, as it was before the paint. Everyone hears that it was used, but not by whom or on whom.
+- Optional, off by default: Squiggly. One random player, never the one with the Dummy, can scribble on one card after it is played and before the others see it.
+  It changes how the card looks, not what it is. Every card stays hidden for 10 seconds (`DRYING`) while Squiggly is in the match, used or not, so that nobody can tell.
 - After each play a band across the top tells everyone what happened. When nobody calls a card fake, only its owner learns that it was one.
 - A card can be handed in before the minimum time is up. The button counts down ("Play in 18 s") and the card waits.
 - Players can draw their own avatar on the menu or in the lobby. Whoever does not is one of the six animals. A drawing still on the pad when the match starts is kept.
@@ -85,7 +87,7 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 
 - Raise `RULES` in `rules.ts` whenever the shape of `Match` or the rules change. Friends keep pages open for days, and a page with other rules once broke voting.
   A page with a lower number than the host's reloads itself, and so does an outdated host in the lobby.
-- 48 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
+- 55 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
 - By script in Chrome: whole matches in tabs and through the real Supabase project, every painting tool, time running out,
   reloading as host, wrong room IDs, late arrivals, duplicated tabs, six players, and phone and small window sizes.
 

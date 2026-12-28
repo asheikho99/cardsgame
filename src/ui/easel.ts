@@ -1,6 +1,6 @@
 // The painting tools. Everything done here is kept as a list of operations, which is what the others receive.
 import { type Card, SUITS, isUnfinished } from '../game/cards';
-import { type Box, H, type Op, STAMP, W } from '../paint/glyphs';
+import { type Box, H, type Op, STAMP, W, stampArt } from '../paint/glyphs';
 import { pack, simplify, snap, unpack } from '../paint/pack';
 import { PX, applyOp, blankCanvas, clearBox, context, cutOut, drawStroke, hex, paintedCard, place, stampPiece } from '../paint/render';
 import { POTS } from './colors';
@@ -17,6 +17,18 @@ const FULL = 58_000; // the rules refuse pictures over 60,000 characters
 const half = (n: number) => Math.round(n * 2) / 2;
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 const boxOf = (f: Floating): Box => [f.x, f.y, f.piece.width / PX, f.piece.height / PX];
+/** The box to show and to grab: tight around a ready-made symbol, whose piece has room to spare. It has the same middle, so it turns along. */
+function grip(f: Floating): Box {
+  const box = boxOf(f);
+  if (f.t !== 's') return box;
+  const [cx, cy] = middle(box);
+  let w = 0, h_ = 0;
+  for (const s of stampArt(f.k, f.n)) s.p.forEach((v, i) => { if (i % 2) h_ = Math.max(h_, Math.abs(v - STAMP.h / 2) + s.w / 2); else w = Math.max(w, Math.abs(v - STAMP.w / 2) + s.w / 2); });
+  w = Math.min(Math.ceil(w) + 1, STAMP.w / 2); h_ = Math.min(Math.ceil(h_) + 1, STAMP.h / 2);
+  return [cx - w, cy - h_, w * 2, h_ * 2];
+}
+/** A little around the piece counts as well, so that it is hard to miss. */
+const near = (p: Point, [x, y, w, h_]: Box, a: number) => inside(p, [x - 7, y - 7, w + 14, h_ + 14], a);
 const middle = ([x, y, w, h_]: Box): Point => [x + w / 2, y + h_ / 2];
 function inside([x, y]: Point, box: Box, a: number) {
   const [cx, cy] = middle(box), t = (-a * Math.PI) / 180, dx = x - cx, dy = y - cy;
@@ -34,10 +46,15 @@ function onCard([x, y, w, h_]: Box): Box | null {
   return r - l >= 4 && b - t >= 4 ? [l, t, r - l, b - t] : null;
 }
 
-/** matches: this is the card that is asked for, so painting on it would spoil it. */
-export function createEasel(card: Card, start: Op[], matches: boolean) {
+/**
+ * matches: this is the card that is asked for, so painting on it would spoil it.
+ * theirs: the paint is another player's, so there must be no way to get underneath it.
+ */
+export function createEasel(card: Card, start: Op[], matches: boolean, theirs = false) {
   let ops = start;
   let { canvas: done, clip } = paintedCard(card, ops);
+  if (theirs) clip = null; // what they copied may show the card as it was
+  const bare = theirs ? start : [];
   const history: Op[][] = [];
   let tool: Tool = 'b', color: number = POTS[0]![1];
   const widths = { b: 17, e: 36 };
@@ -59,7 +76,7 @@ export function createEasel(card: Card, start: Op[], matches: boolean) {
       place(vx, floating.piece, floating.x, floating.y, floating.a);
     }
     if (stroke) drawStroke(vx, currentStroke(snap(stroke)));
-    const box = floating ? boxOf(floating) : selection;
+    const box = floating ? grip(floating) : selection;
     marquee.hidden = !box;
     if (box) marquee.style.cssText = `left:${(box[0] / W) * 100}%;top:${(box[1] / H) * 100}%;width:${(box[2] / W) * 100}%;height:${(box[3] / H) * 100}%;transform:rotate(${floating?.a ?? 0}deg)`;
     refreshButtons();
@@ -80,7 +97,7 @@ export function createEasel(card: Card, start: Op[], matches: boolean) {
     const f = floating;
     if (!f) return;
     floating = null;
-    selection = onCard(around(boxOf(f), f.a));
+    selection = onCard(around(grip(f), f.a));
     if (f.t === 'v') commit({ t: 'v', x: f.x, y: f.y, a: f.a });
     else if (f.t === 's') commit({ t: 's', k: f.k, n: f.n, x: f.x, y: f.y, a: f.a });
     else if (f.x !== f.r[0] || f.y !== f.r[1] || f.a) commit({ t: 'm', r: f.r, x: f.x, y: f.y, a: f.a });
@@ -106,9 +123,9 @@ export function createEasel(card: Card, start: Op[], matches: boolean) {
     if (before) load(before);
   }
   function startOver() {
-    if (!ops.length && !floating) return;
+    if (ops.length === bare.length && !floating) return;
     history.push(ops);
-    load([]);
+    load(bare);
   }
   function copy() {
     settle();
@@ -126,6 +143,12 @@ export function createEasel(card: Card, start: Op[], matches: boolean) {
     selection = null;
     note.textContent = HINT;
     redraw();
+  }
+  /** Its middle stays on the card, so that it can always be grabbed again. */
+  function moveTo(f: Floating, x: number, y: number) {
+    const [, , w, h_] = boxOf(f);
+    f.x = half(clamp(x, Math.max(-50, -w / 2), W - w / 2));
+    f.y = half(clamp(y, Math.max(-50, -h_ / 2), H - h_ / 2));
   }
   /** Puts a ready-made symbol where the printed ones go: first the top left corner, then the bottom right. */
   function stamp(k: number) {
@@ -173,8 +196,40 @@ export function createEasel(card: Card, start: Op[], matches: boolean) {
   const size = h('input', { type: 'range', min: 2, max: 60, 'aria-label': 'Size', oninput: () => { if (tool !== 's') widths[tool] = Number(size.value); sizeText.textContent = size.value; } });
   const pots = POTS.map(([name, c]) => h('button', { type: 'button', class: 'pot', 'data-c': c, style: `--c:${hex(c)}`, title: name, 'aria-label': name, onclick: () => pickColor(c) }));
   const paints = h('div', { class: 'pots', role: 'group', 'aria-label': 'Paint' }, ...pots);
+  /** A symbol button works with a click, and by dragging the symbol onto the card. */
+  function symbolButton(k: number, one: string) {
+    let from: Point | null = null, dragged = false;
+    const over = (e: PointerEvent) => { const [x, y] = spot(e); return x >= 0 && y >= 0 && x <= W && y <= H; };
+    const el = h('button', { type: 'button', title: `Add a ${one}`, 'aria-label': `Add a ${one}`, onclick: () => { if (!dragged) stamp(k); dragged = false; } }, copyCanvas(stampPiece(k, 7)));
+    el.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || down) return;
+      from = [e.clientX, e.clientY]; dragged = false;
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', e => {
+      if (!from || (!dragged && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 6)) return;
+      if (!dragged) { const next = corner; dragged = true; stamp(k); corner = next; down = true; }
+      if (!down || !floating) return; // time ran out on the way
+      const [x, y] = spot(e);
+      moveTo(floating, x - STAMP.w / 2, y - STAMP.h / 2);
+      frame.classList.toggle('away', !over(e));
+      redraw();
+    });
+    const drop = (e: PointerEvent) => {
+      if (!from) return;
+      from = null;
+      frame.classList.remove('away');
+      if (!dragged || !down) return;
+      if (!over(e)) { floating = null; note.textContent = ''; } // let go next to the card
+      release();
+      setTimeout(() => { dragged = false; }); // after the click that may follow
+    };
+    el.addEventListener('pointerup', drop);
+    el.addEventListener('pointercancel', drop);
+    return el;
+  }
   const symbols = h('div', { class: 'symbols', role: 'group', 'aria-label': 'Ready-made symbols' },
-    ...SUITS.map((s, k) => h('button', { type: 'button', title: `Add a ${s.one}`, 'aria-label': `Add a ${s.one}`, onclick: () => stamp(k) }, copyCanvas(stampPiece(k, 7)))));
+    ...SUITS.map((s, k) => symbolButton(k, s.one)));
   const copyButton = button('Copy', 'Ctrl+C', copy), pasteButton = button('Paste', 'Ctrl+V', paste), clearButton = button('Clear', 'Delete', clearSelection), turnButton = button('Rotate', 'R, a quarter turn', quarterTurn);
   const undoButton = button('Undo', 'Ctrl+Z', undo), overButton = button('Start over', '', startOver);
   const tools = h('div', { class: 'tools' },
@@ -198,6 +253,8 @@ export function createEasel(card: Card, start: Op[], matches: boolean) {
     return [((e.clientX - r.left) * W) / r.width, ((e.clientY - r.top) * H) / r.height];
   };
   function moveRing(e: PointerEvent) {
+    const area = floating ? grip(floating) : selection;
+    view.style.cursor = tool !== 's' ? '' : drag?.was ? 'grabbing' : !down && area && near(spot(e), area, floating?.a ?? 0) ? 'grab' : '';
     ring.hidden = tool === 's' || e.pointerType === 'touch';
     if (ring.hidden || tool === 's') return;
     const [x, y] = spot(e);
@@ -211,16 +268,17 @@ export function createEasel(card: Card, start: Op[], matches: boolean) {
     const p = spot(e);
     if (tool !== 's') stroke = [...p];
     else {
-      const area = floating ? boxOf(floating) : selection;
-      if (area && inside(p, area, floating?.a ?? 0)) {
-        lift();
-        drag = { from: p, was: [area[0], area[1]] };
+      const area = floating ? grip(floating) : selection;
+      if (area && near(p, area, floating?.a ?? 0)) {
+        const f = lift()!;
+        drag = { from: p, was: [f.x, f.y] };
       } else {
         settle();
         selection = null;
         drag = { from: p, was: null };
       }
     }
+    moveRing(e);
     redraw();
   });
   view.addEventListener('pointermove', e => {
@@ -229,10 +287,8 @@ export function createEasel(card: Card, start: Op[], matches: boolean) {
     if (stroke) for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) stroke.push(...spot(c));
     else if (drag) {
       const [x, y] = spot(e), { from, was } = drag;
-      if (was && floating) {
-        floating.x = half(clamp(was[0] + x - from[0], -50, W));
-        floating.y = half(clamp(was[1] + y - from[1], -50, H));
-      } else selection = onCard([half(Math.min(x, from[0])), half(Math.min(y, from[1])), half(Math.abs(x - from[0])), half(Math.abs(y - from[1]))]);
+      if (was && floating) moveTo(floating, was[0] + x - from[0], was[1] + y - from[1]);
+      else selection = onCard([half(Math.min(x, from[0])), half(Math.min(y, from[1])), half(Math.abs(x - from[0])), half(Math.abs(y - from[1]))]);
     }
     redraw();
   });
@@ -246,7 +302,7 @@ export function createEasel(card: Card, start: Op[], matches: boolean) {
     drag = null;
     redraw();
   }
-  view.addEventListener('pointerup', release);
+  view.addEventListener('pointerup', e => { release(); moveRing(e); });
   view.addEventListener('pointercancel', release);
   view.addEventListener('pointerleave', () => { ring.hidden = true; });
 

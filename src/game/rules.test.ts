@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Card, isUnfinished, kindOf } from './cards';
-import { type Match, HAND, LIVES, act, createMatch, expire, leave, reset, undecided, seat, setSettings, start } from './rules';
+import { type Match, DRYING, HAND, LIVES, act, createMatch, expire, leave, reset, undecided, seat, setSettings, start } from './rules';
 
 const seeded = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -136,18 +136,39 @@ describe('a turn', () => {
       }
     }
   });
-  it('waits for every vote, also when the time is up, and never asks the painter', () => {
-    const { m, rng } = match(4), painter = play(m, other(m)), [a, b, c] = m.players.filter(p => p !== painter);
+  it('waits for every vote until the time is up, and never asks the painter', () => {
+    const { m } = match(4), painter = play(m, other(m)), [a, b, c] = m.players.filter(p => p !== painter);
     expect(act(m, painter.id, { do: 'doubt' })).toBe(false);
     act(m, a!.id, { do: 'doubt' });
     expect(act(m, a!.id, { do: 'pass' })).toBe(false); // a vote is final
     act(m, b!.id, { do: 'pass' });
-    expect(expire(m, rng)).toBe(false);
     expect(m.phase).toBe('doubt');
     expect(undecided(m)).toEqual([m.players.indexOf(c!)]);
     act(m, c!.id, { do: 'doubt' });
     expect(m.phase).toBe('reveal');
     expect(m.doubt!.by).toEqual([m.players.indexOf(a!), m.players.indexOf(c!)]);
+  });
+  it('costs whoever does not vote in time a life, and leaves them out of the count', () => {
+    const { m, rng } = match(5), painter = play(m, other(m)), [a, b, c, d] = m.players.filter(p => p !== painter);
+    act(m, a!.id, { do: 'doubt' });
+    expire(m, rng); // one vote out of one is more than half
+    expect(m.phase).toBe('reveal');
+    expect([a, b, c, d].map(p => p!.lives)).toEqual([LIVES, LIVES - 1, LIVES - 1, LIVES - 1]);
+    expect(b!.hand).toHaveLength(HAND);
+    expire(m, rng);
+    expect(painter.lives).toBe(LIVES - 1);
+    expect(m.log[0]!.missed).toHaveLength(3);
+    while (m.phase !== 'turn') expire(m, rng);
+    expect(m.missed).toEqual([]);
+  });
+  it('goes on when nobody votes, and ends when that costs the last lives', () => {
+    const { m, rng } = match(2), painter = play(m, m.target), late = m.players.find(p => p !== painter)!;
+    late.lives = 1;
+    expire(m, rng);
+    expect([m.phase, late.out]).toEqual(['believed', 'lives']);
+    expire(m, rng);
+    expect(m.phase).toBe('over');
+    expect(m.players[m.winner]).toBe(painter);
   });
   it('makes everyone who called a real card a fake pay for it', () => {
     const { m, rng } = match(4), painter = play(m, m.target), [a, b, c] = m.players.filter(p => p !== painter);
@@ -236,26 +257,88 @@ describe('the order of turns', () => {
   });
 });
 
-describe('the dummy', () => {
-  const pick = (dummy: string, seed = 1, host = 'p0') => {
-    const m = createMatch(host);
+describe('the power-up', () => {
+  const powered = (seed = 1) => {
+    const rng = seeded(seed), m = createMatch('p0');
     for (let i = 0; i < 4; i++) seat(m, 'p' + i, 'P' + i, 0);
-    setSettings(m, { dummy });
-    start(m, seeded(seed));
-    return m;
+    setSettings(m, { peek: true });
+    start(m, rng);
+    expire(m, rng);
+    return { m, rng };
   };
-  it('is nobody unless the host wants one, and never the host', () => {
-    expect(pick('').dummy).toBe('');
-    expect(pick('p2').dummy).toBe('p2');
-    expect(pick('p0').dummy).toBe('');
-    expect(pick('stranger').dummy).toBe('');
-    expect(new Set(Array.from({ length: 60 }, (_, i) => pick('random', i).dummy))).toEqual(new Set(['p1', 'p2', 'p3']));
+  const done = (m: Match, rng: () => number) => { play(m, m.target); vote(m); expire(m, rng); };
+  it('goes to one random player, the host too, and only when it is turned on', () => {
+    expect(match().m.power).toBeNull();
+    expect(new Set(Array.from({ length: 60 }, (_, i) => powered(i).m.power!.by))).toEqual(new Set(['p0', 'p1', 'p2', 'p3']));
   });
-  it('is the same player in the next match, unless they left or became the host', () => {
-    const next = (change: (m: Match) => void) => { const m = pick('p2'); change(m); reset(m); expect(m.dummy).toBe(''); start(m, seeded(2)); return m.dummy; };
-    expect(next(() => {})).toBe('p2');
-    expect(next(m => leave(m, 'p2', seeded(3)))).toBe('');
-    expect(next(m => { m.host = 'p2'; })).toBe('');
+  it('works once, on someone else, and for nobody but its owner', () => {
+    const { m, rng } = powered(), me = m.power!.by, [a, b] = m.players.filter(p => p.id !== me);
+    expect(act(m, a!.id, { do: 'peek', who: b!.id })).toBe(false);
+    expect(act(m, me, { do: 'peek', who: me })).toBe(false);
+    expect(act(m, me, { do: 'peek', who: 'nobody' })).toBe(false);
+    leave(m, b!.id, rng);
+    expect(act(m, me, { do: 'peek', who: b!.id })).toBe(false);
+    expect(act(m, me, { do: 'peek', who: a!.id })).toBe(true);
+    expect(act(m, me, { do: 'peek', who: a!.id })).toBe(false);
+    expect(m.power!.at).toBe(a!.id);
+  });
+  it('lasts until their next card has been voted on, also when it is used after a vote', () => {
+    for (const late of [false, true]) {
+      const { m, rng } = powered(late ? 3 : 2), who = m.players[m.turn]!;
+      m.power!.by = m.players[(m.turn + 1) % 4]!.id;
+      if (late) { play(m, m.target); vote(m); }
+      expect(act(m, m.power!.by, { do: 'peek', who: who.id })).toBe(true);
+      if (late) {
+        expire(m, rng);
+        expect(m.power!.done).toBe(false);
+        while (m.phase !== 'turn' || m.players[m.turn] !== who) { if (m.phase === 'turn') done(m, rng); else expire(m, rng); }
+        expect(m.power!.done).toBe(false);
+      }
+      done(m, rng);
+      expect(m.power!.done).toBe(true);
+    }
+  });
+});
+
+describe('Squiggly', () => {
+  const game = (seed = 1, peek = false) => {
+    const rng = seeded(seed), m = createMatch('p0');
+    for (let i = 0; i < 4; i++) seat(m, 'p' + i, 'P' + i, 0);
+    setSettings(m, { squiggly: true, peek });
+    start(m, rng);
+    expire(m, rng);
+    return { m, rng };
+  };
+  it('is one random player, and never the one with the Dummy', () => {
+    expect(match().m.squiggly).toBeNull();
+    const seen = Array.from({ length: 60 }, (_, i) => game(i, true).m);
+    expect(new Set(seen.map(m => m.squiggly!.by)).size).toBe(4);
+    for (const m of seen) expect(m.squiggly!.by).not.toBe(m.power!.by);
+  });
+  it('changes how one card looks, not what it is, and the wait is the same every time', () => {
+    const { m, rng } = game(), real = play(m, m.target), at = m.players.indexOf(real), by = m.players[(at + 1) % 4]!.id;
+    m.squiggly!.by = by;
+    expect([m.phase, m.ms]).toEqual(['dry', DRYING * 1000]);
+    expect(act(m, real.id, { do: 'squiggle', picture: 'x' })).toBe(false);
+    expect(act(m, by, { do: 'doubt' })).toBe(false); // nobody votes yet
+    expect(act(m, by, { do: 'squiggle', picture: 'x' })).toBe(true);
+    expect(act(m, by, { do: 'squiggle', picture: 'y' })).toBe(false);
+    expect([m.phase, m.play!.look, m.play!.picture]).toEqual(['dry', 'x', '']);
+    expire(m, rng);
+    expect(m.phase).toBe('doubt');
+    const wrong = m.players[(at + 2) % 4]!;
+    vote(m, wrong);
+    expire(m, rng);
+    expect([m.log[0]!.was, real.lives, wrong.lives]).toEqual(['real', LIVES, LIVES - 1]);
+    while (m.phase !== 'turn') expire(m, rng);
+    play(m, m.target);
+    expect([m.phase, m.ms]).toEqual(['dry', DRYING * 1000]);
+  });
+  it('cannot touch their own card', () => {
+    const { m } = game();
+    m.squiggly!.by = m.players[m.turn]!.id;
+    play(m, m.target);
+    expect(act(m, m.squiggly!.by, { do: 'squiggle', picture: 'x' })).toBe(false);
   });
 });
 
@@ -266,7 +349,7 @@ describe('the match log', () => {
     expect(m.log).toEqual([]);
     expire(m, rng);
     expect(fake.lives).toBe(LIVES - 1);
-    expect(m.log).toEqual([{ round: 1, by, target: m.target, real: [a], fake: [b, c], was: 'fake' }]);
+    expect(m.log).toEqual([{ round: 1, by, target: m.target, real: [a], fake: [b, c], missed: [], was: 'fake' }]);
     while (m.phase !== 'turn') step(m, rng);
     const next = play(m, other(m)), round = m.round;
     vote(m);

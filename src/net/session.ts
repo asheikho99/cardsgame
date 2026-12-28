@@ -2,7 +2,7 @@
 // everyone after each change; the others send what they want to do. If the host drops out, the next
 // player's session carries on from the last match it received.
 import type { Rng } from '../game/cards';
-import { type Action, type Match, type Settings, RULES, act, createMatch, expire, inGame, leave, reset, seat, seatOf, setSettings, start } from '../game/rules';
+import { type Action, type Match, type Settings, RULES, act, createMatch, expire, inGame, isIn, leave, reset, seat, seatOf, setSettings, start } from '../game/rules';
 import type { Channel, Transport } from './transport';
 
 /** face: what the player drew as their avatar, packed. Without it they are an animal. */
@@ -32,6 +32,7 @@ export class Session {
   onChange: () => void = () => {};
 
   private channel: Channel | null = null;
+  private asking: { who: string; at: number } | null = null; // a peek that the host has not answered yet
   private pending: { k: number; a: Action; at: number } | null = null;
   private gone = new Map<string, number>();
   private saidHi = 0;
@@ -93,6 +94,13 @@ export class Session {
     this.pending = { k: this.match.k, a, at: performance.now() };
     this.send({ t: 'act', k: this.match.k, a });
   }
+  /** Uses the power-up. Apart from do(), because it neither belongs to a phase nor counts as this phase's action. */
+  peek(who: string) {
+    if (!this.match) return;
+    if (this.isHost) { this.host(m => act(m, this.me, { do: 'peek', who })); return; }
+    this.asking = { who, at: performance.now() };
+    this.send({ t: 'act', k: this.match.k, a: { do: 'peek', who } });
+  }
   /** True once the player has acted in this phase, even before the host has answered. */
   get acted() { return !!this.pending && this.pending.k === this.match?.k; }
 
@@ -118,13 +126,18 @@ export class Session {
       this.askAgain = Math.min(30_000, this.askAgain * 1.5);
       this.send({ t: 'look', of: unknown });
     }
+    if (this.asking) {
+      const { who, at } = this.asking;
+      if (!m.power || m.power.at || !isIn(m.players[seatOf(m, who)])) this.asking = null;
+      else if (now - at > 700) this.peek(who);
+    }
     if (now - this.upSince > TAKEOVER) this.watch(now, new Set(c.present()));
     if (this.isHost) {
-      const grace = m.phase === 'turn' ? PLAY_GRACE : 0;
+      const grace = m.phase === 'turn' ? PLAY_GRACE : m.phase === 'dry' ? 800 : m.phase === 'doubt' ? 1000 : 0; // for a vote at the last second too
       const moved = m.ms > 0 && now > this.endsAt + grace && this.host(x => expire(x, this.rng));
       if (!moved && now - this.sentAt > 2000) this.publish(false);
     } else if (this.pending) {
-      if (this.pending.k !== m.k || m.passed.includes(this.seat) || m.called.includes(this.seat)) this.pending = null;
+      if (this.pending.k !== m.k || m.passed.includes(this.seat) || m.called.includes(this.seat) || (this.pending.a.do === 'squiggle' && m.squiggly?.used)) this.pending = null;
       else if (now - this.pending.at > 700) { this.pending.at = now; this.send({ t: 'act', k: this.pending.k, a: this.pending.a }); }
     }
   }
@@ -186,7 +199,7 @@ export class Session {
       this.gone.delete(from);
       if (!this.host(x => seat(x, from, message.profile?.name, Number(message.profile?.color)))) this.publish(false);
     } else if (message.t === 'act') {
-      if (message.k === m.k && message.a) this.host(x => act(x, from, message.a));
+      if (message.a && (message.k === m.k || message.a.do === 'peek')) this.host(x => act(x, from, message.a));
     } else if (message.t === 'bye') {
       this.host(x => leave(x, from, this.rng));
     }
