@@ -19,7 +19,7 @@ function match(n = 3, seed = 1) {
 function play(m: Match, card: Card) {
   const p = m.players[m.turn]!;
   p.hand[0] = card;
-  expect(act(m, p.id, { do: 'play', index: 0, card, picture: '', brush: 0 })).toBe(true);
+  expect(act(m, p.id, { do: 'play', index: 0, card, picture: '' })).toBe(true);
   return p;
 }
 const someoneElse = (m: Match) => m.players[(m.turn + 1) % m.players.length]!;
@@ -69,7 +69,8 @@ describe('a turn', () => {
   });
   it('costs a wrong accuser a life and a card', () => {
     const { m, rng } = match();
-    const painter = play(m, m.target), accuser = someoneElse(m);
+    const drawnDifferently = ((m.target + 4200) % 10000);
+    const painter = play(m, drawnDifferently), accuser = someoneElse(m);
     act(m, accuser.id, { do: 'doubt' });
     expire(m, rng);
     expect(accuser.lives).toBe(LIVES - 1);
@@ -103,8 +104,8 @@ describe('a turn', () => {
   it('refuses a card out of turn or not in the hand', () => {
     const { m } = match();
     const p = m.players[m.turn]!, q = someoneElse(m);
-    expect(act(m, q.id, { do: 'play', index: 0, card: q.hand[0]!, picture: '', brush: 0 })).toBe(false);
-    expect(act(m, p.id, { do: 'play', index: 0, card: p.hand[0]! + 100, picture: '', brush: 0 })).toBe(false);
+    expect(act(m, q.id, { do: 'play', index: 0, card: q.hand[0]!, picture: '' })).toBe(false);
+    expect(act(m, p.id, { do: 'play', index: 0, card: p.hand[0]! + 100, picture: '' })).toBe(false);
   });
   it('shows a new target after everyone has had a turn', () => {
     const { m, rng } = match();
@@ -184,7 +185,7 @@ describe('whole matches', () => {
           plays++;
           if (index >= 0) real++;
           index = Math.max(0, index);
-          act(m, p.id, { do: 'play', index, card: p.hand[index]!, picture: '', brush: 0 });
+          act(m, p.id, { do: 'play', index, card: p.hand[index]!, picture: '' });
         } else if (m.phase === 'doubt' && rng() < 0.45) {
           const who = m.players.filter((p, i) => !p.out && i !== m.play!.by);
           act(m, who[Math.floor(rng() * who.length)]!.id, { do: 'doubt' });

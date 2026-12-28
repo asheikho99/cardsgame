@@ -1,6 +1,7 @@
 // Draws cards and painting operations. The same operations give the same picture on every screen.
 import type { Card } from '../game/cards';
-import { type Box, H, type Op, PAPER, W, cardArt, rng } from './glyphs';
+import { type Box, H, type Op, PAPER, W, cardArt } from './glyphs';
+import { simplify, snap } from './pack';
 
 export const PX = 2; // canvas pixels per card unit
 export const hex = (n: number) => '#' + (n & 0xffffff).toString(16).padStart(6, '0');
@@ -41,16 +42,6 @@ export function drawStroke(x: CanvasRenderingContext2D, op: Extract<Op, { p: num
   x.lineWidth = op.w;
   trace(x, op.p);
   x.stroke();
-  if (op.t !== 'b' || op.w <= 5 || op.p.length <= 4) return;
-  x.strokeStyle = 'rgba(255,255,255,.17)'; // dry bristle marks
-  x.lineWidth = Math.max(0.7, op.w * 0.07);
-  for (const k of [-0.27, 0.2]) {
-    x.save();
-    x.translate(op.w * k, op.w * k * 0.4);
-    trace(x, op.p);
-    x.stroke();
-    x.restore();
-  }
 }
 
 export function cutOut(from: HTMLCanvasElement, [x, y, w, h]: Box) {
@@ -60,6 +51,16 @@ export function cutOut(from: HTMLCanvasElement, [x, y, w, h]: Box) {
 }
 export function clearBox(x: CanvasRenderingContext2D, r: Box) { x.fillStyle = hex(PAPER); x.fillRect(...r); }
 
+/** Draws a cut-out piece with its top left corner at x, y, turned by `a` degrees around its middle. */
+export function place(ctx: CanvasRenderingContext2D, piece: HTMLCanvasElement, x: number, y: number, a: number) {
+  const w = piece.width / PX, h = piece.height / PX;
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.rotate((a * Math.PI) / 180);
+  ctx.drawImage(piece, -w / 2, -h / 2, w, h);
+  ctx.restore();
+}
+
 /** Runs one operation and returns what is on the clipboard after it. */
 export function applyOp(canvas: HTMLCanvasElement, op: Op, clip: HTMLCanvasElement | null): HTMLCanvasElement | null {
   const x = context(canvas);
@@ -67,27 +68,24 @@ export function applyOp(canvas: HTMLCanvasElement, op: Op, clip: HTMLCanvasEleme
     case 'b': case 'e': drawStroke(x, op); break;
     case 'c': return cutOut(canvas, op.r);
     case 'x': clearBox(x, op.r); break;
-    case 'v': if (clip) x.drawImage(clip, op.x, op.y, clip.width / PX, clip.height / PX); break;
-    case 'm': { const piece = cutOut(canvas, op.r); clearBox(x, op.r); x.drawImage(piece, op.x, op.y, op.r[2], op.r[3]); }
+    case 'v': if (clip) place(x, clip, op.x, op.y, op.a); break;
+    case 'm': { const piece = cutOut(canvas, op.r); clearBox(x, op.r); place(x, piece, op.x, op.y, op.a); }
   }
   return clip;
 }
 
-const cache = new Map<string, HTMLCanvasElement>();
-/** A card as dealt. Real cards are a little unsteady too, so a wobbly line proves nothing. */
-export function freshCard(card: Card, shake = 1.7) {
-  const key = `${card}/${shake}`;
-  let c = cache.get(key);
+const cache = new Map<Card, HTMLCanvasElement>();
+/** A card as dealt. It goes through the same steps as a player's strokes, and the card under it is as blank as the eraser leaves it. */
+export function freshCard(card: Card) {
+  let c = cache.get(card);
   if (!c) {
     c = blankCanvas();
-    const x = context(c), r = rng(card + 7);
+    const x = context(c);
     x.scale(PX, PX);
     clearBox(x, [0, 0, W, H]);
-    x.fillStyle = 'rgba(122,88,38,.13)'; // flecks in the card, which the eraser takes away
-    for (let i = 0; i < 90; i++) x.fillRect(r() * W, r() * H, 1 + r(), 1);
-    for (const s of cardArt(card, shake, card + 1)) drawStroke(x, s);
+    for (const s of cardArt(card)) drawStroke(x, { ...s, p: simplify(snap(s.p)) });
     if (cache.size > 200) cache.clear();
-    cache.set(key, c);
+    cache.set(card, c);
   }
   return c;
 }

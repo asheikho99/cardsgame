@@ -3,10 +3,10 @@ import { cardName } from '../game/cards';
 import { type Match, type Player, isFake, isIn } from '../game/rules';
 import type { Session } from '../net/session';
 import { unpack } from '../paint/pack';
-import { H, W } from '../paint/glyphs';
+import { H, type Op, W } from '../paint/glyphs';
 import { context, freshCard, paintedCard } from '../paint/render';
 import { type Screen, copyCanvas, drawing, face, h, lives, openDialog } from './dom';
-import { type Easel, type Work, createEasel } from './easel';
+import { type Easel, createEasel } from './easel';
 import { showRules } from './help';
 
 const WIPE_AT = 900, WIPE_FOR = 1700; // within the 3.6 seconds the rules give the reveal
@@ -64,7 +64,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   let phase = '', roundShown = '', handShown = '', seatsShown = '', meShown = '';
   let sent = ''; // the turn in which this player has already played
   let open: { index: number; easel: Easel; el: HTMLElement } | null = null;
-  const drafts = new Map<number, Work>(); // paint left on cards that were put back this turn
+  const drafts = new Map<number, Op[]>(); // paint left on cards that were put back this turn
 
   const now = () => { const m = session.match!; return `${m.epoch}:${m.k}`; };
   const turnKey = () => { const m = session.match!; return `${m.round}:${m.turn}:${m.queue.length}`; };
@@ -81,20 +81,21 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   function play(index: number) {
     const card = session.match!.players[session.seat]?.hand[index];
     if (card === undefined || !myTurn()) return;
-    const work = open?.easel.work(), picture = open?.easel.picture() ?? '';
+    open?.easel.work();
+    const picture = open?.easel.picture() ?? '';
     sent = turnKey();
     closeEasel();
-    session.do({ do: 'play', index, card, picture, brush: Math.ceil(work?.brush ?? 0) }); // the quickest dab still counts as a second
+    session.do({ do: 'play', index, card, picture });
     update();
   }
   function pick(index: number) {
     const m = session.match!, card = m.players[session.seat]?.hand[index];
     if (card === undefined || !myTurn() || open) return;
-    const easel = createEasel(card, drafts.get(index) ?? { ops: [], brush: 0 }, on => session.setBusy(on));
+    const easel = createEasel(card, drafts.get(index) ?? [], on => session.setBusy(on));
     // The target sits next to the card to look at. It is not part of the easel, so it cannot be copied.
     const box = h('div', { class: 'easel' },
-      h('figure', { class: 'model' }, h('div', { class: 'card' }, copyCanvas(freshCard(m.target, 0))), h('figcaption', {}, `Target: ${cardName(m.target)}`)),
-      easel.frame, easel.tools,
+      h('figure', { class: 'model' }, h('div', { class: 'card' }, copyCanvas(freshCard(m.target))), h('figcaption', {}, `Target: ${cardName(m.target)}`)),
+      easel.paints, easel.frame, easel.tools,
       h('div', { class: 'choices' }, h('button', { type: 'button', onclick: putBack }, 'Pick another card'), h('button', { type: 'button', class: 'main', onclick: () => play(index) }, 'Play this card')));
     open = { index, easel, el: box };
     el.append(box);
@@ -113,7 +114,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
         return sent === turnKey() ? ['Playing your card', ''] : ['Your turn: pick a card', 'Play it as it is, or paint it to look like the target.'];
       case 'doubt':
         if (mine(by)) return ['Your card is on the table', 'Waiting to see if anyone doubts it.'];
-        return [`Is this really the ${cardName(m.target)}?`, m.play!.brush > 0 ? `${name(by)} worked on it for ${m.play!.brush} ${m.play!.brush === 1 ? 'second' : 'seconds'}.` : `${name(by)} never touched it with a brush.`];
+        return [`Is this really the ${cardName(m.target)}?`, `${name(by)} says it is.`];
       case 'believed': return ['Nobody doubted it', mine(by) && isFake(m) ? 'You got away with a fake.' : 'The card stays on the table.'];
       case 'reveal': return [mine(accuser) ? 'You doubt it!' : `${name(accuser)} doubts it!`, 'Off comes the paint.'];
       case 'settled': {
@@ -161,7 +162,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     if (roundKey !== roundShown) {
       roundShown = roundKey;
       round.textContent = `Round ${m.round}`;
-      target.replaceChildren(h('div', { class: 'card dealt' }, copyCanvas(freshCard(m.target, 0))));
+      target.replaceChildren(h('div', { class: 'card dealt' }, copyCanvas(freshCard(m.target))));
     }
     el.dataset.phase = m.phase;
     if (m.phase !== 'turn') closeEasel();

@@ -30,7 +30,7 @@ export interface Player {
   out: '' | 'lives' | 'left';
   sneaked: number; // fakes nobody doubted
 }
-export interface Play { by: number; card: Card; picture: string; brush: number } // brush: seconds the brush was moving
+export interface Play { by: number; card: Card; picture: string }
 export interface Settings { paint: number; doubt: number } // seconds
 
 export interface Match {
@@ -55,7 +55,7 @@ export interface Match {
 }
 
 export type Action =
-  | { do: 'play'; index: number; card: Card; picture: string; brush: number }
+  | { do: 'play'; index: number; card: Card; picture: string }
   | { do: 'doubt' }
   | { do: 'pass' };
 
@@ -174,7 +174,7 @@ function pickTarget(m: Match, rng: Rng): Card {
   });
   let r = rng() * weights.reduce((a, b) => a + b, 0);
   const at = weights.findIndex(w => (r -= w) < 0);
-  return m.kinds[at < 0 ? 0 : at]!;
+  return Math.floor(rng() * 100) * 100 + m.kinds[at < 0 ? 0 : at]!; // drawn in a new way each round
 }
 
 function nextRound(m: Match, rng: Rng) {
@@ -220,7 +220,7 @@ export function act(m: Match, id: string, a: Action): boolean {
     if (m.phase !== 'turn' || m.turn !== at || p.hand[a.index] !== a.card) return false;
     const picture = typeof a.picture === 'string' && a.picture.length <= MAX_PICTURE ? a.picture : '';
     p.hand.splice(a.index, 1);
-    m.play = { by: at, card: a.card, picture, brush: Math.max(0, Math.min(999, Math.round(Number(a.brush) || 0))) };
+    m.play = { by: at, card: a.card, picture };
     m.passed = [];
     go(m, 'doubt', m.settings.doubt * 1000);
     return true;
@@ -252,7 +252,7 @@ export function expire(m: Match, rng: Rng): boolean {
     case 'target': nextTurn(m, rng); return true;
     case 'turn': { // no card came: one is played as it is
       const p = m.players[m.turn]!, index = Math.floor(rng() * p.hand.length);
-      return act(m, p.id, { do: 'play', index, card: p.hand[index]!, picture: '', brush: 0 });
+      return act(m, p.id, { do: 'play', index, card: p.hand[index]!, picture: '' });
     }
     case 'doubt': believe(m); return true;
     case 'reveal': settle(m, rng); return true;

@@ -47,7 +47,7 @@ export function pack(card: Card, ops: readonly Op[]): string {
       for (const s of steps) b.push(s);
     }
     if ('r' in op) op.r.forEach(at);
-    if (op.t === 'v' || op.t === 'm') { at(op.x); at(op.y); }
+    if (op.t === 'v' || op.t === 'm') { at(op.x); at(op.y); u16(op.a); }
   }
   return btoa(b.reduce((s, n) => s + String.fromCharCode(n), ''));
 }
@@ -71,8 +71,8 @@ export function unpack(text: string): { card: Card; ops: Op[] } | null {
           break;
         }
         case 'c': case 'x': ops.push({ t, r: box() }); break;
-        case 'v': ops.push({ t, x: at(), y: at() }); break;
-        case 'm': { const r = box(); ops.push({ t, r, x: at(), y: at() }); break; }
+        case 'v': ops.push({ t, x: at(), y: at(), a: u16() % 360 }); break;
+        case 'm': { const r = box(); ops.push({ t, r, x: at(), y: at(), a: u16() % 360 }); break; }
         default: return null;
       }
     }

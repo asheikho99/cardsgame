@@ -132,26 +132,38 @@ figcaption { font-size: 14px; font-weight: 700; }
 .offline { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 20; padding: 8px 16px; border-radius: 99px; background: var(--red); font-weight: 750; }
 
 /* the easel */
-.easel { position: fixed; inset: 0; z-index: 4; padding: 66px 24px 18px; background: #0f3036f7; display: grid; grid-template: 'model sheet tools' auto '. choices .' auto / minmax(0, 1fr) auto minmax(0, 1fr); align-content: center; justify-content: center; gap: 18px 36px; --w: min(400px, calc((100dvh - 176px) / 1.4)); animation: rise .2s ease-out; }
+.easel { position: fixed; inset: 0; z-index: 4; padding: 66px 24px 18px; background: #0f3036f7; display: grid; grid-template: 'model pots sheet tools' auto '. . choices .' auto / minmax(0, 1fr) auto auto minmax(230px, 1fr); align-content: center; justify-content: center; gap: 18px 28px; --w: min(400px, calc((100dvh - 176px) / 1.4)); animation: rise .2s ease-out; }
 @keyframes rise { from { opacity: 0; } }
 .model { grid-area: model; justify-self: end; align-self: center; }
-.model .card { width: calc(var(--w) * .8); }
-.sheet { grid-area: sheet; width: var(--w); height: calc(var(--w) * 1.4); position: relative; border-radius: 10px; overflow: hidden; background: var(--paper); box-shadow: 0 0 0 8px var(--wood), 0 16px 34px #0008; }
-.sheet canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: none; }
+.model { width: min(calc(var(--w) * .8), 100%); grid-template-columns: 100%; text-align: center; }
+.model .card { width: 100%; }
+.pots { grid-area: pots; align-self: center; display: grid; grid-template-columns: repeat(2, var(--pot)); gap: calc(var(--pot) * .22); --pot: clamp(34px, calc(var(--w) * .125), 50px); }
+.pot { min-height: 0; width: 100%; aspect-ratio: 1; padding: 0; border-radius: 50%; background: var(--c) !important; border: 4px solid #e9dcc0; box-shadow: 0 3px 0 #0005, inset 0 3px 5px #0004; transition: transform .12s; }
+.pot:hover { transform: scale(1.06); }
+.pot[aria-pressed=true] { transform: scale(1.16); border-color: #fff; box-shadow: 0 0 0 3px var(--sun), 0 3px 8px #0008; }
+.pot.mix { grid-column: 1 / -1; justify-self: center; width: var(--pot); border-color: transparent; background: linear-gradient(var(--c), var(--c)) padding-box, conic-gradient(#e5484d, #f2c230, #4caf50, #1fa7a0, #3b7ddd, #8a5cd0, #ec6fb0, #e5484d) border-box !important; border-width: 7px; }
+.mixer { display: grid; gap: 12px; }
+.pad { height: 118px; border-radius: 12px; position: relative; touch-action: none; cursor: crosshair; background: linear-gradient(transparent, #000), linear-gradient(90deg, #fff, var(--hue)); }
+.pad i { position: absolute; width: 20px; height: 20px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009; transform: translate(-50%, -50%); pointer-events: none; }
+.hue { appearance: none; width: 100%; height: 18px !important; margin: 0; border-radius: 99px; background: linear-gradient(90deg, red, #ff0, lime, cyan, blue, #f0f, red); cursor: pointer; }
+.hue::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #000a; }
+.hue::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #000a; }
+.sheet { grid-area: sheet; width: var(--w); height: calc(var(--w) * 1.4); position: relative; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 8px var(--wood), 0 16px 34px #0008; }
+.sheet canvas { display: block; border-radius: inherit; width: 100%; height: 100%; touch-action: none; cursor: none; }
 .sheet[data-tool=s] canvas { cursor: crosshair; }
 .marquee, .ring { position: absolute; pointer-events: none; }
 .marquee { outline: 2px dashed #1b2a2d; box-shadow: 0 0 0 2px #fff; }
+.knob { position: absolute; left: 50%; bottom: calc(100% + 10px); width: 24px; height: 24px; margin-left: -12px; border-radius: 50%; background: var(--sun); border: 3px solid #fff; box-shadow: 0 1px 5px #000a; pointer-events: auto; touch-action: none; cursor: grab; z-index: 3; }
+.knob::before { content: ''; position: absolute; inset: -11px; border-radius: 50%; }
+.knob::after { content: ''; position: absolute; left: 50%; top: 100%; width: 2px; height: 13px; margin-left: -1px; background: #1b2a2d; box-shadow: 0 0 0 1px #fff; }
 .ring { aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%); border: 1.5px solid #fff; box-shadow: 0 0 0 1.5px #0009; min-width: 4px; }
 .tools { grid-area: tools; justify-self: start; align-self: center; width: min(272px, 100%); display: grid; gap: 14px; }
 .seg { display: flex; gap: 6px; }
 .seg button { flex: 1; padding: 6px 8px; }
+.seg.four { display: grid; grid-template-columns: 1fr 1fr; }
 .seg button[aria-pressed=true] { background: var(--paper); color: var(--ink); }
 .size { display: grid; grid-template-columns: auto 1fr 26px; gap: 10px; align-items: center; font-weight: 700; }
 .size output { text-align: right; font-variant-numeric: tabular-nums; }
-.palette { display: grid; grid-template-columns: repeat(8, 1fr); gap: 7px; }
-.custom { display: flex; align-items: center; gap: 10px; font-weight: 700; cursor: pointer; padding: 4px; border-radius: 12px; }
-.custom.on { box-shadow: 0 0 0 3px var(--paper); }
-.custom input { width: 44px; height: 36px; padding: 0; border: 0; background: none; cursor: pointer; }
 .note { min-height: 1.45em; color: var(--sun); font-weight: 650; }
 .easel > .choices { justify-content: center; }
 
@@ -195,15 +207,18 @@ figcaption { font-size: 14px; font-weight: 700; }
   .me { grid-template-columns: 34px auto auto; justify-content: center; align-items: center; gap: 8px; padding: 6px 0 0; }
   .me .animal { width: 34px; height: 40px; }
   .hand { padding-top: 6px; --held: 78px; height: 140px; }
-  .easel { grid-template: 'model choices' auto 'sheet sheet' auto 'tools tools' auto / auto 1fr; justify-items: center; align-content: start; gap: 12px; padding: 52px 14px 10px; --w: min(68vw, calc((100dvh - 505px) / 1.4)); overflow-y: auto; }
+  .easel { grid-template: 'model choices' auto 'sheet sheet' auto 'pots pots' auto 'tools tools' auto / auto 1fr; justify-items: center; align-content: start; gap: 12px; padding: 52px 14px 10px; --w: min(68vw, calc((100dvh - 505px) / 1.4)); overflow-y: auto; }
   .easel .model { justify-self: start; }
-  .model .card { width: 62px; }
+  .model { width: 62px; }
+  .pots { grid-template-columns: repeat(11, 1fr); gap: 5px; width: min(360px, 100%); }
+  .pot { border-width: 3px; }
+  .pot.mix { grid-column: auto; width: 100%; border-width: 5px; }
+  .seg.four { grid-template-columns: repeat(4, 1fr); }
+  .pad { height: 92px; }
   .model figcaption { display: none; }
   .easel > .choices { justify-content: flex-end; align-self: center; justify-self: end; gap: 8px; }
   .easel > .choices button { padding: 8px 11px; font-size: 15px; }
   .tools { justify-self: center; gap: 9px; width: min(360px, 100%); }
-  .palette { grid-template-columns: repeat(12, 1fr); gap: 5px; }
-  .swatch { border-radius: 6px; }
   .note:empty { display: none; }
   .results th, .results td { padding: 9px 8px; }
 }

@@ -70,7 +70,7 @@ describe('a room', () => {
     for (let i = 0; i < 400 && a.match!.round < 3; i++) {
       for (const s of [a, b]) {
         const m = s.match!, me = m.players[s.seat]!;
-        if (m.phase === 'turn' && m.turn === s.seat && !s.acted) s.do({ do: 'play', index: 0, card: me.hand[0]!, picture: '', brush: 0 });
+        if (m.phase === 'turn' && m.turn === s.seat && !s.acted) s.do({ do: 'play', index: 0, card: me.hand[0]!, picture: '' });
         if (m.phase === 'doubt' && m.play!.by !== s.seat && !s.acted) s.do({ do: 'pass' });
       }
       await wait(250);

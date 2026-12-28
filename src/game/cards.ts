@@ -1,14 +1,14 @@
 // A card is one number: wobble * 100 + suit * 10 + value.
-// The wobble makes every painted card slightly different; kindOf drops it.
+// The wobble picks one of 100 ways the same card can be drawn by hand; kindOf drops it.
 export type Card = number;
 
 export interface Suit { one: string; many: string; ink: number }
 
 export const SUITS: readonly Suit[] = [
-  { one: 'sun', many: 'suns', ink: 0xe08600 },
-  { one: 'moon', many: 'moons', ink: 0x2f55b8 },
-  { one: 'leaf', many: 'leaves', ink: 0x2f8f4e },
-  { one: 'cherry', many: 'cherries', ink: 0xc9264a },
+  { one: 'heart', many: 'hearts', ink: 0xd3202f },
+  { one: 'diamond', many: 'diamonds', ink: 0xd3202f },
+  { one: 'club', many: 'clubs', ink: 0x15161a },
+  { one: 'spade', many: 'spades', ink: 0x15161a },
 ];
 
 export const kindOf = (c: Card) => c % 100;

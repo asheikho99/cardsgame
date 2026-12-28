@@ -26,20 +26,22 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - Painting time is set by the host, 30 seconds by default. Pretending to paint is allowed.
 - After each card the others have a few seconds to doubt it. The first doubt counts.
 - Caught faking: lose a life and take the card back. Wrong doubt: the accuser loses a life and draws a card. No lives left: out.
-- Painting tools: a proper color palette, brush, eraser, copy, paste, and selecting with the mouse.
+- The suits are hearts, diamonds, clubs and spades, in red and black.
+- Every card looks drawn by hand, the target too, so a painted card does not stand out. Nothing on screen may give a fake away:
+  no paper texture for the eraser to remove, no bristle lines in the strokes, and no count of how long someone painted.
+- Painting tools: ten paint pots and a color mixer inside the game (not the browser's), brush, eraser, copy, paste, and selecting, moving and turning with the mouse.
 - Online multiplayer by random room ID. Main menu: create a match, join a match, set a nickname and a color.
 - TypeScript. A 2D prototype for now; 3D may come later, so keep `src/game` and `src/net` free of any drawing.
 - Hosting on Vercel, rooms on Supabase, code in a GitHub repository.
 
 ## Chosen by Claude, open to change
 
-- The name Smudge, the four suits (suns, moons, leaves, cherries), values 1 to 9, and the six animals.
+- The name Smudge, values 1 to 9, and the six animals.
 - Doubt time is 7 seconds and is also a host setting (3 to 20). Painting time can be 10 to 120 seconds.
 - Each match uses only 12 kinds of card, and the target leans towards cards that about half the players hold.
   In simulated matches a player held a real match on 44% of turns. With all 36 kinds, almost everyone would have to bluff.
 - The time running out plays a random card from the hand, unpainted.
-- The eraser takes everything down to blank card, printed ink included. It also removes the faint flecks, which is a small clue.
-- Real cards wobble slightly too, so an uneven line proves nothing.
+- The eraser takes everything down to blank card, printed ink included.
 
 ## How it fits together
 
@@ -50,12 +52,12 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - `src/net/supabase.ts`: Supabase Realtime, Broadcast and Presence on public channels. No tables, policies or server functions.
 - `src/net/tabs.ts`: the same thing between tabs of one browser, for playing locally without Supabase.
 - `src/net/transport.ts`: the interface both follow. `chunker` is for a service with a small message limit; Supabase does not need it.
-- `src/paint/glyphs.ts`, `render.ts`: card art and painting operations (`Op`). The same operations draw the same picture everywhere.
+- `src/paint/glyphs.ts`, `render.ts`: card art and painting operations (`Op`). `byHand` makes the printed cards unsteady; the card number picks one of 100 versions. The same operations draw the same picture everywhere.
 - `src/paint/pack.ts`: a painted card as short text, for `Play.picture`. `unpack` checks everything, because it comes from another player.
 - `src/main.ts`: the player's id, joining and leaving rooms, and which screen shows. Every change to the match calls `update()` on that screen.
 - `src/ui/menu.ts`, `table.ts`, `easel.ts`: the menu and lobby, the match and end screen, and the painting tools. `dom.ts` has the helpers.
   The easel passes each operation through `pack` and `unpack` first, so the painter sees exactly what the others will.
-- `src/ui/animals.ts`, `colors.ts`: the characters, the 8 player colors and the 24-color painting palette.
+- `src/ui/animals.ts`, `colors.ts`: the characters, the 8 player colors and the 10 paint pots. `mixer.ts` is the in-game color mixer.
 
 ## Tested
 
@@ -66,11 +68,10 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 ## Not tested
 
 - Real people on different networks, a real phone or touch screen, and Firefox and Safari.
-- Nothing has been deployed to Vercel.
 
 ## Left to build
 
-1. Deploy to Vercel and play a match with friends.
+1. Play a match with friends.
 2. Sound.
 
 ## Known limits
@@ -80,6 +81,8 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - A match lives only while someone is in it. History or a leaderboard would need a database table.
 
 ## Putting it online
+
+Live at https://cardsgame-nine.vercel.app. Every push to `main` deploys it. This is how it was set up:
 
 1. Supabase: create a free project. Copy its URL and publishable key into `.env.local` (see `.env.example`). Never use the secret key here.
    In Realtime settings, "Allow public access to channels" must stay on, which is the default.

@@ -1,18 +1,15 @@
 // The main menu, the lobby, and the short waits in between.
 import { type Settings, LIMITS, MAX_PLAYERS, MIN_PLAYERS } from '../game/rules';
 import { type Profile, type Session, cleanRoom } from '../net/session';
-import { freshCard, paintedCard } from '../paint/render';
-import type { Op } from '../paint/glyphs';
+import { freshCard } from '../paint/render';
 import { PLAYER_COLORS } from './colors';
 import { type Screen, copyCanvas, face, h, openDialog } from './dom';
 import { showRules } from './help';
 
 const COLOR_NAMES = ['Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink'];
 
-/** A 1 of moons on its way to becoming a 4, to show the idea of the game at a glance. */
 function hero() {
-  const paint: Op[] = [{ t: 'b', c: 0x2f55b8, w: 15, p: [96, 76, 78, 110, 58, 156, 92, 157, 134, 154] }];
-  const cards = [freshCard(1), freshCard(3236), paintedCard(1711, paint).canvas, freshCard(2824)];
+  const cards = [freshCard(107), freshCard(236), freshCard(514), freshCard(829)];
   return h('div', { class: 'hero', 'aria-hidden': 'true' }, ...cards.map((c, i) => h('div', { class: 'card', style: `--i:${i - 1.5}` }, copyCanvas(c))));
 }
 
