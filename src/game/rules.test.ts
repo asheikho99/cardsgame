@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest';
+import { type Card, kindOf } from './cards';
+import { type Match, HAND, LIVES, act, createMatch, expire, leave, reset, seat, setSettings, start } from './rules';
+
+const seeded = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const other = (m: Match): Card => m.kinds.find(k => k !== kindOf(m.target))!;
+function match(n = 3, seed = 1) {
+  const rng = seeded(seed), m = createMatch('p0');
+  for (let i = 0; i < n; i++) seat(m, 'p' + i, 'P' + i, 0);
+  start(m, rng);
+  expire(m, rng);
+  return { m, rng };
+}
+function play(m: Match, card: Card) {
+  const p = m.players[m.turn]!;
+  p.hand[0] = card;
+  expect(act(m, p.id, { do: 'play', index: 0, card, picture: '', brush: 0 })).toBe(true);
+  return p;
+}
+const someoneElse = (m: Match) => m.players[(m.turn + 1) % m.players.length]!;
+
+describe('lobby', () => {
+  it('seats up to six players with different colors and animals', () => {
+    const m = createMatch('a');
+    for (let i = 0; i < 7; i++) seat(m, 'p' + i, '', 3);
+    expect(m.players).toHaveLength(6);
+    expect(new Set(m.players.map(p => p.color)).size).toBe(6);
+    expect(new Set(m.players.map(p => p.animal)).size).toBe(6);
+  });
+  it('needs two players to start', () => {
+    const m = createMatch('a');
+    seat(m, 'a', 'A', 0);
+    expect(start(m, Math.random)).toBe(false);
+  });
+  it('gives 30 seconds to paint unless the host changes it, within limits', () => {
+    const m = createMatch('a');
+    expect(m.settings.paint).toBe(30);
+    setSettings(m, { paint: 45 });
+    expect(m.settings.paint).toBe(45);
+    setSettings(m, { paint: 9999 });
+    expect(m.settings.paint).toBe(120);
+  });
+});
+
+describe('a turn', () => {
+  it('deals seven cards and five lives', () => {
+    const { m } = match();
+    expect(m.phase).toBe('turn');
+    expect(m.ms).toBe(30_000);
+    for (const p of m.players) { expect(p.hand).toHaveLength(HAND); expect(p.lives).toBe(LIVES); }
+  });
+  it('costs a caught faker a life and gives the card back', () => {
+    const { m, rng } = match();
+    const card = other(m), painter = play(m, card), accuser = someoneElse(m);
+    expect(painter.hand).toHaveLength(HAND - 1);
+    act(m, accuser.id, { do: 'doubt' });
+    expect(m.phase).toBe('reveal');
+    expect(painter.lives).toBe(LIVES);
+    expire(m, rng);
+    expect(painter.lives).toBe(LIVES - 1);
+    expect(painter.hand).toHaveLength(HAND);
+    expect(painter.hand).toContain(card);
+    expect(accuser.lives).toBe(LIVES);
+  });
+  it('costs a wrong accuser a life and a card', () => {
+    const { m, rng } = match();
+    const painter = play(m, m.target), accuser = someoneElse(m);
+    act(m, accuser.id, { do: 'doubt' });
+    expire(m, rng);
+    expect(accuser.lives).toBe(LIVES - 1);
+    expect(accuser.hand).toHaveLength(HAND + 1);
+    expect(painter.hand).toHaveLength(HAND - 1);
+    expect(painter.lives).toBe(LIVES);
+  });
+  it('counts only the first doubt, and never the painter’s own', () => {
+    const { m } = match();
+    const painter = play(m, m.target);
+    expect(act(m, painter.id, { do: 'doubt' })).toBe(false);
+    const [a, b] = m.players.filter(p => p !== painter);
+    act(m, b!.id, { do: 'doubt' });
+    expect(act(m, a!.id, { do: 'doubt' })).toBe(false);
+    expect(m.doubt!.by).toBe(m.players.indexOf(b!));
+  });
+  it('moves on early once everyone lets it pass, and counts the fake', () => {
+    const { m } = match();
+    const painter = play(m, other(m));
+    for (const p of m.players) if (p !== painter) act(m, p.id, { do: 'pass' });
+    expect(m.phase).toBe('believed');
+    expect(painter.sneaked).toBe(1);
+  });
+  it('plays a card for someone who runs out of time', () => {
+    const { m, rng } = match();
+    const p = m.players[m.turn]!;
+    expire(m, rng);
+    expect(m.phase).toBe('doubt');
+    expect(p.hand).toHaveLength(HAND - 1);
+  });
+  it('refuses a card out of turn or not in the hand', () => {
+    const { m } = match();
+    const p = m.players[m.turn]!, q = someoneElse(m);
+    expect(act(m, q.id, { do: 'play', index: 0, card: q.hand[0]!, picture: '', brush: 0 })).toBe(false);
+    expect(act(m, p.id, { do: 'play', index: 0, card: p.hand[0]! + 100, picture: '', brush: 0 })).toBe(false);
+  });
+  it('shows a new target after everyone has had a turn', () => {
+    const { m, rng } = match();
+    const target = m.target;
+    for (let i = 0; i < 3; i++) { play(m, m.target); expire(m, rng); expire(m, rng); }
+    expect(m.phase).toBe('target');
+    expect(m.round).toBe(2);
+    expect(m.target).not.toBe(target);
+  });
+});
+
+describe('winning', () => {
+  it('goes to the first empty hand, once the last card is safe', () => {
+    const { m, rng } = match();
+    const p = m.players[m.turn]!;
+    p.hand = [m.target];
+    play(m, m.target);
+    expect(m.phase).toBe('doubt');
+    expire(m, rng); expire(m, rng);
+    expect(m.phase).toBe('over');
+    expect(m.players[m.winner]).toBe(p);
+  });
+  it('waits when the last card was a fake that got caught', () => {
+    const { m, rng } = match();
+    const p = m.players[m.turn]!;
+    p.hand = [other(m)];
+    play(m, other(m));
+    act(m, someoneElse(m).id, { do: 'doubt' });
+    expire(m, rng); expire(m, rng);
+    expect(m.phase).not.toBe('over');
+    expect(p.hand).toHaveLength(1);
+  });
+  it('goes to the last painter with lives', () => {
+    const { m, rng } = match(2);
+    const painter = play(m, other(m));
+    painter.lives = 1;
+    act(m, someoneElse(m).id, { do: 'doubt' });
+    expire(m, rng);
+    expect(painter.out).toBe('lives');
+    expire(m, rng);
+    expect(m.phase).toBe('over');
+    expect(m.players[m.winner]).not.toBe(painter);
+  });
+});
+
+describe('leaving', () => {
+  it('skips a player who drops out on their turn, and lets them come back', () => {
+    const { m, rng } = match(3);
+    const p = m.players[m.turn]!;
+    leave(m, p.id, rng);
+    expect(m.phase).toBe('turn');
+    expect(m.players[m.turn]).not.toBe(p);
+    seat(m, p.id, 'x', 0);
+    expect(p.out).toBe('');
+  });
+  it('ends the match when one player is left, and a reset drops the leavers', () => {
+    const { m, rng } = match(2);
+    leave(m, 'p0', rng);
+    expect(m.phase).toBe('over');
+    expect(m.players[m.winner]!.id).toBe('p1');
+    reset(m);
+    expect(m.players.map(p => p.id)).toEqual(['p1']);
+  });
+});
+
+describe('whole matches', () => {
+  it('always finish with a winner, and real cards are common enough to matter', () => {
+    let real = 0, plays = 0, rounds = 0;
+    const games = 400;
+    for (let g = 0; g < games; g++) {
+      const n = 2 + (g % 5), { m, rng } = match(n, g + 1);
+      let steps = 0;
+      while (m.phase !== 'over' && steps++ < 5000) {
+        if (m.phase === 'turn') {
+          const p = m.players[m.turn]!;
+          let index = p.hand.findIndex(c => kindOf(c) === kindOf(m.target));
+          plays++;
+          if (index >= 0) real++;
+          index = Math.max(0, index);
+          act(m, p.id, { do: 'play', index, card: p.hand[index]!, picture: '', brush: 0 });
+        } else if (m.phase === 'doubt' && rng() < 0.45) {
+          const who = m.players.filter((p, i) => !p.out && i !== m.play!.by);
+          act(m, who[Math.floor(rng() * who.length)]!.id, { do: 'doubt' });
+        } else expire(m, rng);
+      }
+      expect(m.phase).toBe('over');
+      expect(m.players[m.winner]).toBeDefined();
+      rounds += m.round;
+    }
+    console.log(`real cards available: ${Math.round((100 * real) / plays)}% of turns, ${(rounds / games).toFixed(1)} rounds a match`);
+    expect(real / plays).toBeGreaterThan(0.3);
+    expect(real / plays).toBeLessThan(0.7);
+  });
+});

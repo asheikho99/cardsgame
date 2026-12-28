@@ -1,0 +1,42 @@
+// A card is one number: wobble * 100 + suit * 10 + value.
+// The wobble makes every painted card slightly different; kindOf drops it.
+export type Card = number;
+
+export interface Suit { one: string; many: string; ink: number }
+
+export const SUITS: readonly Suit[] = [
+  { one: 'sun', many: 'suns', ink: 0xe08600 },
+  { one: 'moon', many: 'moons', ink: 0x2f55b8 },
+  { one: 'leaf', many: 'leaves', ink: 0x2f8f4e },
+  { one: 'cherry', many: 'cherries', ink: 0xc9264a },
+];
+
+export const kindOf = (c: Card) => c % 100;
+export const suitIndex = (c: Card) => Math.floor(kindOf(c) / 10);
+export const suitOf = (c: Card): Suit => SUITS[suitIndex(c)] ?? SUITS[0]!;
+export const valueOf = (c: Card) => kindOf(c) % 10;
+export const cardName = (c: Card) => `${valueOf(c)} of ${suitOf(c).many}`;
+export const isCard = (c: unknown): c is Card =>
+  Number.isInteger(c) && (c as number) >= 0 && (c as number) < 10000 && valueOf(c as number) > 0 && suitIndex(c as number) < SUITS.length;
+
+export type Rng = () => number;
+
+export function shuffled<T>(items: readonly T[], rng: Rng): T[] {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j]!, a[i]!];
+  }
+  return a;
+}
+
+// Every match uses 12 of the 36 cards (4 values in 3 suits), so that real matches turn up often enough
+// for honesty to be worth something.
+export function pickKinds(rng: Rng): Card[] {
+  const values = shuffled([1, 2, 3, 4, 5, 6, 7, 8, 9], rng).slice(0, 4);
+  const suits = shuffled([0, 1, 2, 3], rng).slice(0, 3);
+  return suits.flatMap(s => values.map(v => s * 10 + v));
+}
+
+export const drawCard = (kinds: readonly Card[], rng: Rng): Card =>
+  Math.floor(rng() * 100) * 100 + kinds[Math.floor(rng() * kinds.length)]!;

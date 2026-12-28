@@ -1,0 +1,263 @@
+// The Art of Lying, with no screen, network or clock in it. The host runs these functions
+// and sends the resulting Match to everyone, so any other front end can reuse them as they are.
+import { type Card, type Rng, drawCard, kindOf, pickKinds } from './cards';
+
+export const LIVES = 5;
+export const HAND = 7;
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 6;
+export const COLORS = 8;
+export const LIMITS = { paint: { min: 10, max: 120, step: 5, start: 30 }, doubt: { min: 3, max: 20, step: 1, start: 7 } } as const;
+const MAX_PICTURE = 60_000;
+
+export type Phase =
+  | 'lobby'
+  | 'target' // the round's target card is shown
+  | 'turn' // one painter picks, paints and plays a card
+  | 'doubt' // the others may doubt it
+  | 'believed' // nobody did
+  | 'reveal' // the card is wiped clean
+  | 'settled' // the life is lost and the cards move
+  | 'over';
+
+export interface Player {
+  id: string;
+  name: string;
+  color: number;
+  animal: number;
+  lives: number;
+  hand: Card[];
+  out: '' | 'lives' | 'left';
+  sneaked: number; // fakes nobody doubted
+}
+export interface Play { by: number; card: Card; picture: string; brush: number } // brush: seconds the brush was moving
+export interface Settings { paint: number; doubt: number } // seconds
+
+export interface Match {
+  host: string;
+  epoch: number; // goes up when another player takes over as host
+  v: number; // goes up with every change
+  k: number; // goes up with every phase
+  phase: Phase;
+  ms: number; // how long this phase lasts, 0 for no limit
+  settings: Settings;
+  players: Player[];
+  kinds: Card[];
+  round: number;
+  target: Card;
+  first: number;
+  turn: number;
+  queue: number[];
+  play: Play | null;
+  passed: number[];
+  doubt: { by: number; fake: boolean } | null;
+  winner: number;
+}
+
+export type Action =
+  | { do: 'play'; index: number; card: Card; picture: string; brush: number }
+  | { do: 'doubt' }
+  | { do: 'pass' };
+
+export function createMatch(host: string): Match {
+  return {
+    host, epoch: 1, v: 1, k: 1, phase: 'lobby', ms: 0,
+    settings: { paint: LIMITS.paint.start, doubt: LIMITS.doubt.start },
+    players: [], kinds: [], round: 0, target: 0, first: -1, turn: -1, queue: [], play: null, passed: [], doubt: null, winner: -1,
+  };
+}
+
+const go = (m: Match, phase: Phase, ms = 0) => { m.k++; m.phase = phase; m.ms = ms; };
+export const seatOf = (m: Match, id: string) => m.players.findIndex(p => p.id === id);
+export const isIn = (p: Player | undefined): p is Player => !!p && !p.out;
+export const inGame = (m: Match) => m.phase !== 'lobby' && m.phase !== 'over';
+export const isFake = (m: Match) => !!m.play && kindOf(m.play.card) !== kindOf(m.target);
+const alive = (m: Match) => m.players.flatMap((p, i) => (isIn(p) ? [i] : []));
+
+// ---- the lobby --------------------------------------------------------------
+
+const cleanName = (name: unknown) => String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Painter';
+
+function freeColor(m: Match, wanted: number, self: number) {
+  const taken = new Set(m.players.filter((_, i) => i !== self).map(p => p.color));
+  for (let i = 0; i < COLORS; i++) {
+    const c = (((Math.trunc(wanted) || 0) % COLORS) + COLORS + i) % COLORS;
+    if (!taken.has(c)) return c;
+  }
+  return 0;
+}
+
+/** Seats a new player, updates a nickname or color in the lobby, or brings back someone who dropped out. */
+export function seat(m: Match, id: string, name: unknown, color: number): boolean {
+  const at = seatOf(m, id);
+  const p = m.players[at];
+  if (p) {
+    if (p.out === 'left' && inGame(m)) { p.out = p.lives > 0 ? '' : 'lives'; return true; }
+    if (m.phase !== 'lobby') return false;
+    const next = { name: cleanName(name), color: freeColor(m, color, at) };
+    if (next.name === p.name && next.color === p.color) return false;
+    Object.assign(p, next);
+    return true;
+  }
+  if (m.phase !== 'lobby' || m.players.length >= MAX_PLAYERS) return false;
+  const animals = new Set(m.players.map(q => q.animal));
+  const animal = [0, 1, 2, 3, 4, 5].find(a => !animals.has(a)) ?? 0;
+  m.players.push({ id, name: cleanName(name), color: freeColor(m, color, -1), animal, lives: LIVES, hand: [], out: '', sneaked: 0 });
+  return true;
+}
+
+export function leave(m: Match, id: string, rng: Rng): boolean {
+  const at = seatOf(m, id);
+  const p = m.players[at];
+  if (!p || p.out === 'left') return false;
+  if (!inGame(m)) {
+    if (m.phase === 'lobby') m.players.splice(at, 1);
+    else p.out = 'left';
+    return true;
+  }
+  p.out = 'left';
+  if (alive(m).length <= 1) finish(m);
+  else if (m.phase === 'turn' && m.turn === at) nextTurn(m, rng);
+  else if (m.phase === 'doubt') closeDoubtsIfDone(m);
+  return true;
+}
+
+export function setSettings(m: Match, s: Partial<Settings>): boolean {
+  if (m.phase !== 'lobby') return false;
+  for (const key of ['paint', 'doubt'] as const) {
+    const v = Number(s[key]);
+    if (s[key] !== undefined && Number.isFinite(v)) m.settings[key] = Math.min(LIMITS[key].max, Math.max(LIMITS[key].min, Math.round(v)));
+  }
+  return true;
+}
+
+// ---- the match ----------------------------------------------------------------
+
+export function start(m: Match, rng: Rng): boolean {
+  if (m.phase !== 'lobby' || m.players.length < MIN_PLAYERS) return false;
+  m.kinds = pickKinds(rng);
+  for (const p of m.players) {
+    p.lives = LIVES; p.out = ''; p.sneaked = 0;
+    p.hand = Array.from({ length: HAND }, () => drawCard(m.kinds, rng));
+  }
+  m.round = 0; m.winner = -1;
+  m.first = Math.floor(rng() * m.players.length) - 1;
+  nextRound(m, rng);
+  return true;
+}
+
+/** Back to the lobby with the same players, or without those who left. */
+export function reset(m: Match): boolean {
+  if (m.phase === 'lobby') return false;
+  m.players = m.players.filter(p => p.out !== 'left');
+  for (const p of m.players) { p.hand = []; p.out = ''; p.lives = LIVES; p.sneaked = 0; }
+  m.play = null; m.doubt = null; m.queue = []; m.passed = []; m.turn = -1; m.winner = -1; m.round = 0;
+  go(m, 'lobby');
+  return true;
+}
+
+function finish(m: Match) {
+  const left = alive(m);
+  const empty = left.find(i => m.players[i]!.hand.length === 0);
+  m.winner = empty ?? left[0] ?? -1;
+  m.play = null; m.doubt = null;
+  go(m, 'over');
+}
+
+// The target is drawn at random, leaning towards cards that about half the painters really hold.
+function pickTarget(m: Match, rng: Rng): Card {
+  const players = alive(m);
+  const weights = m.kinds.map(k => {
+    if (kindOf(m.target) === k && m.round > 1) return 0;
+    const holders = players.filter(i => m.players[i]!.hand.some(c => kindOf(c) === k)).length;
+    return Math.exp(-((holders - players.length / 2) ** 2) * 1.2) + 0.02;
+  });
+  let r = rng() * weights.reduce((a, b) => a + b, 0);
+  const at = weights.findIndex(w => (r -= w) < 0);
+  return m.kinds[at < 0 ? 0 : at]!;
+}
+
+function nextRound(m: Match, rng: Rng) {
+  const players = alive(m), n = m.players.length;
+  m.round++;
+  do m.first = (m.first + 1) % n; while (!players.includes(m.first));
+  m.queue = Array.from({ length: n }, (_, i) => (m.first + i) % n).filter(i => players.includes(i));
+  m.target = pickTarget(m, rng);
+  m.play = null; m.doubt = null; m.passed = []; m.turn = -1;
+  go(m, 'target', 2800);
+}
+
+function nextTurn(m: Match, rng: Rng) {
+  m.play = null; m.doubt = null; m.passed = [];
+  while (m.queue.length && !isIn(m.players[m.queue[0]!])) m.queue.shift();
+  const next = m.queue.shift();
+  if (next === undefined) return nextRound(m, rng);
+  m.turn = next;
+  go(m, 'turn', m.settings.paint * 1000);
+}
+
+function afterPlay(m: Match, rng: Rng) {
+  const left = alive(m);
+  if (left.length <= 1 || left.some(i => m.players[i]!.hand.length === 0)) finish(m);
+  else nextTurn(m, rng);
+}
+
+function closeDoubtsIfDone(m: Match) {
+  const waiting = alive(m).filter(i => i !== m.play?.by && !m.passed.includes(i));
+  if (!waiting.length) believe(m);
+}
+
+function believe(m: Match) {
+  if (isFake(m)) m.players[m.play!.by]!.sneaked++;
+  go(m, 'believed', 1500);
+}
+
+export function act(m: Match, id: string, a: Action): boolean {
+  const at = seatOf(m, id);
+  const p = m.players[at];
+  if (!isIn(p)) return false;
+  if (a.do === 'play') {
+    if (m.phase !== 'turn' || m.turn !== at || p.hand[a.index] !== a.card) return false;
+    const picture = typeof a.picture === 'string' && a.picture.length <= MAX_PICTURE ? a.picture : '';
+    p.hand.splice(a.index, 1);
+    m.play = { by: at, card: a.card, picture, brush: Math.max(0, Math.min(999, Math.round(Number(a.brush) || 0))) };
+    m.passed = [];
+    go(m, 'doubt', m.settings.doubt * 1000);
+    return true;
+  }
+  if (m.phase !== 'doubt' || !m.play || m.play.by === at) return false;
+  if (a.do === 'doubt') {
+    m.doubt = { by: at, fake: isFake(m) };
+    go(m, 'reveal', 3600);
+    return true;
+  }
+  if (m.passed.includes(at)) return false;
+  m.passed.push(at);
+  closeDoubtsIfDone(m);
+  return true;
+}
+
+function settle(m: Match, rng: Rng) {
+  const { by, fake } = m.doubt!;
+  const loser = m.players[fake ? m.play!.by : by]!;
+  loser.hand.push(fake ? m.play!.card : drawCard(m.kinds, rng));
+  loser.lives--;
+  if (loser.lives <= 0 && !loser.out) loser.out = 'lives';
+  go(m, 'settled', 3000);
+}
+
+/** Call when the current phase has run out of time. */
+export function expire(m: Match, rng: Rng): boolean {
+  switch (m.phase) {
+    case 'target': nextTurn(m, rng); return true;
+    case 'turn': { // no card came: one is played as it is
+      const p = m.players[m.turn]!, index = Math.floor(rng() * p.hand.length);
+      return act(m, p.id, { do: 'play', index, card: p.hand[index]!, picture: '', brush: 0 });
+    }
+    case 'doubt': believe(m); return true;
+    case 'reveal': settle(m, rng); return true;
+    case 'believed': case 'settled': afterPlay(m, rng); return true;
+    default: return false;
+  }
+}
+
