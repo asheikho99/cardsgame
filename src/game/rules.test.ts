@@ -77,7 +77,7 @@ describe('unfinished cards', () => {
     expect(unfinished / dealt).toBeLessThan(0.45);
   });
   it('count as the real card', () => {
-    const { m, rng } = match();
+    const { m, rng } = match(2);
     const painter = play(m, kindOf(m.target) + 300), accuser = someoneElse(m);
     vote(m, accuser);
     expire(m, rng);
@@ -97,7 +97,7 @@ describe('a turn', () => {
     for (const p of m.players) expect(new Set(p.hand.map(kindOf)).size).toBe(HAND);
   });
   it('costs a caught faker a life and gives the card back', () => {
-    const { m, rng } = match();
+    const { m, rng } = match(2);
     const card = other(m), painter = play(m, card), accuser = someoneElse(m);
     expect(painter.hand).toHaveLength(HAND - 1);
     vote(m, accuser);
@@ -110,7 +110,7 @@ describe('a turn', () => {
     expect(accuser.lives).toBe(LIVES);
   });
   it('costs a wrong accuser a life and a card', () => {
-    const { m, rng } = match();
+    const { m, rng } = match(2);
     const drawnDifferently = ((m.target + 4200) % 10000);
     const painter = play(m, drawnDifferently), accuser = someoneElse(m);
     vote(m, accuser);
@@ -122,7 +122,7 @@ describe('a turn', () => {
   });
   it('makes the right card a fake as soon as there is paint on it', () => {
     for (const caught of [true, false]) {
-      const { m, rng } = match(), p = m.players[m.turn]!, accuser = someoneElse(m);
+      const { m, rng } = match(2), p = m.players[m.turn]!, accuser = someoneElse(m);
       p.hand[0] = m.target;
       expect(act(m, p.id, { do: 'play', index: 0, card: m.target, picture: 'paint' })).toBe(true);
       if (caught) {
@@ -155,6 +155,14 @@ describe('a turn', () => {
     expire(m, rng);
     expect([painter, a, b, c].map(p => p!.lives)).toEqual([LIVES, LIVES - 1, LIVES, LIVES - 1]);
     expect([a, b, c].map(p => p!.hand.length)).toEqual([HAND + 1, HAND, HAND + 1]);
+  });
+  it('checks the card only when more than half say fake', () => {
+    for (const [players, fakes, checked] of [[6, 3, true], [6, 2, false], [5, 2, false], [5, 3, true], [3, 1, false], [3, 2, true], [2, 1, true]] as const) {
+      const { m } = match(players), painter = play(m, other(m));
+      vote(m, ...m.players.filter(p => p !== painter).slice(0, fakes));
+      expect([players, fakes, m.phase]).toEqual([players, fakes, checked ? 'reveal' : 'believed']);
+      expect(painter.sneaked).toBe(checked ? 0 : 1);
+    }
   });
   it('does not wait for someone who left', () => {
     const { m, rng } = match(3), painter = play(m, other(m)), [a, b] = m.players.filter(p => p !== painter);
@@ -243,17 +251,17 @@ describe('the dummy', () => {
 
 describe('the match log', () => {
   it('tells who chose what and how it ended, but keeps an uncaught fake secret', () => {
-    const { m, rng } = match(3), fake = play(m, other(m)), by = m.play!.by, [a, b] = [0, 1, 2].filter(i => i !== by);
-    vote(m, m.players[b!]!);
+    const { m, rng } = match(4), fake = play(m, other(m)), by = m.play!.by, [a, b, c] = [0, 1, 2, 3].filter(i => i !== by);
+    vote(m, m.players[b!]!, m.players[c!]!);
     expect(m.log).toEqual([]);
     expire(m, rng);
     expect(fake.lives).toBe(LIVES - 1);
-    expect(m.log).toEqual([{ round: 1, by, target: m.target, real: [a], fake: [b], was: 'fake' }]);
+    expect(m.log).toEqual([{ round: 1, by, target: m.target, real: [a], fake: [b, c], was: 'fake' }]);
     while (m.phase !== 'turn') step(m, rng);
     const next = play(m, other(m)), round = m.round;
     vote(m);
     expect(m.log[1]).toMatchObject({ round, by: m.players.indexOf(next), fake: [], was: '' });
-    expect(m.log[1]!.real).toHaveLength(2);
+    expect(m.log[1]!.real).toHaveLength(3);
     reset(m);
     expect(m.log).toEqual([]);
   });
@@ -271,7 +279,7 @@ describe('winning', () => {
     expect(m.players[m.winner]).toBe(p);
   });
   it('waits when the last card was a fake that got caught', () => {
-    const { m, rng } = match();
+    const { m, rng } = match(2);
     const p = m.players[m.turn]!;
     p.hand = [other(m)];
     play(m, other(m));

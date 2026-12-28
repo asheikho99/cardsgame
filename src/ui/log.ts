@@ -17,7 +17,7 @@ export function createLog() {
     const chips = voting ? [...[...e.real, ...e.fake].sort((a, b) => a - b).map(i => chip(i, 'voted', '✓')), ...undecided(m).map(i => chip(i, 'open', '…'))]
       : [...e.real.map(i => chip(i, 'real', 'Real')), ...e.fake.map(i => chip(i, 'fake', 'Fake'))];
     const losers = (e.was === 'fake' ? [e.by] : e.fake).flatMap((i, k) => [k ? ', ' : '', name(i)]);
-    const verdict = live ? [voting ? 'Fake or real?' : 'Checking the card'] : e.was ? [e.was === 'fake' ? 'It was a fake. ' : 'It was real. ', ...losers, ' −1 ♥'] : ['Nobody called it a fake'];
+    const verdict = live ? [voting ? 'Fake or real?' : 'Checking the card'] : e.was ? [e.was === 'fake' ? 'It was a fake. ' : 'It was real. ', ...losers, ' −1 ♥'] : [e.fake.length ? `${e.fake.length} of ${e.fake.length + e.real.length} said fake, so it stays` : 'Nobody called it a fake'];
     return h('li', { class: live ? 'live' : e.was || 'calm' },
       h('b', {}, name(e.by), ' played ', h('span', { class: 'ink', style: `--ink-c:${SUITS[suitIndex(e.target)]!.many === 'hearts' || SUITS[suitIndex(e.target)]!.many === 'diamonds' ? '#ff7d8e' : '#fff'}` }, `${valueOf(e.target)}${MARKS[suitIndex(e.target)]}`)),
       chips.length > 0 && h('div', { class: 'chips' }, ...chips), h('p', {}, ...verdict));

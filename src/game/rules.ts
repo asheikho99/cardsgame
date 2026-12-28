@@ -2,6 +2,8 @@
 // and sends the resulting Match to everyone, so any other front end can reuse them as they are.
 import { type Card, type Rng, UNFINISHED, dealHand, drawCard, kindOf, pickKinds, shuffled } from './cards';
 
+/** Goes up whenever a match from an older page would not work with this code. Pages with different numbers do not play together. */
+export const RULES = 3;
 export const LIVES = 5;
 export const HAND = 7;
 export const MIN_PLAYERS = 2;
@@ -38,10 +40,11 @@ export interface Settings {
   dummy: string; // whose cards everyone else may see: a player's id, 'random', or empty for nobody
 }
 
-/** One play, for the match log. `real` and `fake` are who voted for what. When nobody called it a fake, what it was stays a secret and `was` is empty. */
+/** One play, for the match log. `real` and `fake` are who voted for what. When the vote was not for fake, what it was stays a secret and `was` is empty. */
 export interface Entry { round: number; by: number; target: Card; real: number[]; fake: number[]; was: '' | 'fake' | 'real' }
 
 export interface Match {
+  rules: number; // RULES of the host's page
   host: string;
   epoch: number; // goes up when another player takes over as host
   v: number; // goes up with every change
@@ -60,7 +63,7 @@ export interface Match {
   play: Play | null;
   passed: number[];
   called: number[]; // who voted that it is a fake, like `passed` for real
-  doubt: { by: number[]; fake: boolean } | null; // once everyone has voted, if anyone called it a fake
+  doubt: { by: number[]; fake: boolean } | null; // once everyone has voted, if more than half called it a fake
   winner: number;
   log: Entry[]; // the oldest first
 }
@@ -72,7 +75,7 @@ export type Action =
 
 export function createMatch(host: string): Match {
   return {
-    host, epoch: 1, v: 1, k: 1, phase: 'lobby', ms: 0,
+    rules: RULES, host, epoch: 1, v: 1, k: 1, phase: 'lobby', ms: 0,
     settings: { paint: LIMITS.paint.start, least: LIMITS.least.start, doubt: LIMITS.doubt.start, dummy: '' }, dummy: '',
     players: [], kinds: [], round: 0, target: 0, first: -1, turn: -1, queue: [], play: null, passed: [], called: [], doubt: null, winner: -1, log: [],
   };
@@ -237,7 +240,7 @@ export const undecided = (m: Match) => alive(m).filter(i => i !== m.play?.by && 
 
 function countVotes(m: Match) {
   if (undecided(m).length) return;
-  if (!m.called.length) { believe(m); return; }
+  if (m.called.length <= m.passed.length) { believe(m); return; } // a tie is not enough
   m.doubt = { by: [...m.called], fake: isFake(m) };
   go(m, 'reveal', 3600);
 }

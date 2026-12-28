@@ -154,6 +154,8 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   }
   const plural = (ids: readonly number[]) => ids.length > 1 || ids[0] === session.seat; // "you lose", but "Ann loses"
 
+  const votes = (m: Match) => `${m.called.length} of ${m.called.length + m.passed.length} said fake`;
+
   // ---- what the screen says -------------------------------------------------------
 
   function words(m: Match): [string, string] {
@@ -169,8 +171,8 @@ export function tableScreen(session: Session, quit: () => void): Screen {
       case 'doubt':
         if (mine(by)) return ['Your card is on the table', 'Everyone else votes: fake or real?'];
         return [`Is this really the ${cardName(m.target)}?`, `${name(by)} says it is.`];
-      case 'believed': return ['Nobody called it a fake', mine(by) && isFake(m) ? 'You got away with a fake.' : 'The card stays on the table.'];
-      case 'reveal': return [`${who} ${many ? 'say' : 'says'} it’s a fake!`, 'Off comes the paint.'];
+      case 'believed': return [m.called.length ? votes(m) : 'Nobody called it a fake', mine(by) && isFake(m) ? 'You got away with a fake.' : m.called.length ? 'That’s not more than half, so the card stays.' : 'The card stays on the table.'];
+      case 'reveal': return [callers.length > 1 ? `${votes(m)}!` : `${who} ${many ? 'say' : 'says'} it’s a fake!`, 'Off comes the paint.'];
       case 'settled': {
         if (isSpoiled(m)) return ['It was a fake', `The right card, but with paint on it. ${mine(by) ? 'You lose' : `${name(by)} loses`} a life.`];
         if (m.doubt!.fake) return ['It was a fake', mine(by) ? 'You lose a life and take the card back.' : `${name(by)} loses a life and takes the card back.`];
@@ -205,10 +207,11 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     if (!p) return;
     if (m.phase === 'believed') {
       const left = p.hand.length, count = left ? `${left} ${left === 1 ? 'card' : 'cards'} left` : 'no cards left';
-      show('calm', 'M5 13l5 5L19 7', my(p) ? ['Everyone believed you'] : ['Everyone believed ', name(p)],
-        my(p) ? [`${isFake(m) ? 'You got away with a fake! ' : ''}You have ${count}.`] : ['Nobody loses a life. ', name(p), ` has ${count}.`]);
+      const some = m.called.length ? [...listed(m, m.called), ' said fake, but that’s not more than half. '] : [];
+      show('calm', 'M5 13l5 5L19 7', some.length ? ['The card stays'] : my(p) ? ['Everyone believed you'] : ['Everyone believed ', name(p)],
+        my(p) ? [...some, `${isFake(m) ? 'You got away with a fake! ' : ''}You have ${count}.`] : [...(some.length ? some : ['Nobody loses a life. ']), name(p), ` has ${count}.`]);
     } else if (m.doubt && m.phase === 'reveal') {
-      show('call', 'M12 4v10M12 19.5v.5', [...listed(m, callers), plural(callers) ? ' call it a fake!' : ' calls it a fake!'], my(p) ? ['Let’s see what is under your paint.'] : ['Let’s see what is under ', name(p), '’s paint.']);
+      show('call', 'M12 4v10M12 19.5v.5', callers.length > 1 ? [`${votes(m)}!`] : [...listed(m, callers), plural(callers) ? ' call it a fake!' : ' calls it a fake!'], my(p) ? ['Let’s see what is under your paint.'] : ['Let’s see what is under ', name(p), '’s paint.']);
     } else if (m.doubt && m.phase === 'settled') {
       const fake = m.doubt.fake, losers = fake ? [m.play!.by] : callers, out = losers.filter(i => m.players[i]!.out === 'lives'), many = plural(losers);
       const pays = losers.length === 1 && out.length ? (many ? ' lose your last life and are out!' : ' loses the last life and is out!')
@@ -299,6 +302,14 @@ export function tableScreen(session: Session, quit: () => void): Screen {
         h('button', { type: 'button', class: 'red', onclick: () => { session.do({ do: 'doubt' }); update(); } }, 'Fake'),
         h('button', { type: 'button', class: 'green', onclick: () => { session.do({ do: 'pass' }); update(); } }, 'Real'),
       ] : []));
+    }
+    if (!open && VOTED.includes(m.phase)) { // the count, with the names on each side
+      const key = JSON.stringify([m.called, m.passed]);
+      if (voters.dataset.shows === key) return;
+      voters.dataset.shows = key;
+      voters.replaceChildren(...([['fake', 'Fake', m.called], ['real', 'Real', m.passed]] as const).map(([kind, text, ids]) =>
+        h('li', { class: `tally ${kind}` }, h('b', {}, `${text} ${ids.length}`), h('span', {}, ...(ids.length ? listed(m, ids) : ['Nobody'])))));
+      return;
     }
     const all = open ? m.players.flatMap((_, i) => (waiting.includes(i) || m.called.includes(i) || m.passed.includes(i) ? [i] : [])) : [];
     const key = JSON.stringify([all, waiting]);

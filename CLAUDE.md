@@ -37,9 +37,9 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - The clock ticks during turns and while the others guess, twice as fast in the last five seconds. The speaker button at the top mutes it.
 - A big label on the edge of the table says whose turn it is: green for your own, yellow for someone else's.
 - Everyone except the painter votes Fake or Real. The match waits for every vote, also when the guess time is up. Only leaving frees the others.
-  Votes show when all are in, so nobody can copy. If the card was real, everyone who called it a fake loses a life and draws a card.
+  Votes show when all are in, so nobody can copy. The card is checked only if more than half say fake; a tie lets it stay. If it was real, everyone who called it a fake loses a life and draws a card.
 - What each player said (Fake or Real) stays under their panel until the next turn. The match log at the side lists every play with the choices.
-  It must not give away a fake that nobody called.
+  It must not give away a fake that was not checked.
 - Optional, off by default: a dummy. Everyone else sees a tag on that player and all of their cards. The dummy must never find out, so only the host sees the setting,
   the dummy's own screen shows nothing about it, and How to play does not mention it. It is never the host, who would notice the missing tag.
 - After each play a band across the top tells everyone what happened. When nobody calls a card fake, only its owner learns that it was one.
@@ -81,7 +81,9 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 
 ## Tested
 
-- 46 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
+- Raise `RULES` in `rules.ts` whenever the shape of `Match` or the rules change. Friends keep pages open for days, and a page with other rules once broke voting.
+  A page with a lower number than the host's reloads itself, and so does an outdated host in the lobby.
+- 47 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
 - By script in Chrome: whole matches in tabs and through the real Supabase project, every painting tool, time running out,
   reloading as host, wrong room IDs, late arrivals, duplicated tabs, six players, and phone and small window sizes.
 

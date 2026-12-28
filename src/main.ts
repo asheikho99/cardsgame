@@ -96,12 +96,15 @@ function queue() {
 }
 function waiting() {
   const m = session?.match;
+  if (session?.outdated === 'host') return 'The host’s page is an older version of the game. Ask them to refresh it, and you’ll join by yourself.';
+  if (session?.outdated === 'me') return 'There is a new version of the game. Refresh this page to get it.';
   if (!m) return `Looking for room ${session?.room ?? ''}`;
   if (m.phase !== 'lobby') return 'This match has already started. You can join when the players are back in the lobby.';
   return m.players.length >= MAX_PLAYERS ? 'This room is full. You can join when someone leaves.' : 'Taking a seat';
 }
 function render() {
   const s = session, m = s?.match;
+  if (s?.outdated === 'me' && (!m || m.phase === 'lobby') && update(s.room, !!m && m.players.length === 1)) return;
   if (s?.missing && !m) {
     // Whoever made an empty room and reloaded the page gets the same room back.
     if (sessionStorage.getItem('smudge:made') === s.room) { session = null; s.close(); closedAt = performance.now(); void enter(s.room, true); return; }
@@ -124,9 +127,33 @@ function keepFace(face: string) {
   save({ ...profile, face });
   session?.setFace(face);
 }
-function start(p: Profile, room: string | null) {
+/** Loads the newest version of the game and goes on in the same room. Not twice in a row, in case that does not help. */
+function update(room: string, create: boolean) {
+  if (Date.now() - Number(sessionStorage.getItem('smudge:updated')) < 20_000) return false;
+  sessionStorage.setItem('smudge:updated', String(Date.now()));
+  sessionStorage.setItem('smudge:room', room);
+  if (create) { sessionStorage.setItem('smudge:made', room); sessionStorage.setItem('smudge:create', room); }
+  history.replaceState(null, '', `#${room}`);
+  location.reload();
+  return true;
+}
+/** A page that has been open for a while may be older than the one on the site. */
+async function isOld() {
+  const mine = document.querySelector('script[src*="/assets/"]')?.getAttribute('src');
+  if (!mine) return false;
+  try {
+    const page = await (await fetch(location.pathname, { cache: 'no-store', signal: AbortSignal.timeout(1500) })).text();
+    return page.includes('/assets/') && !page.includes(mine);
+  } catch { return false; }
+}
+let starting = false;
+async function start(p: Profile, room: string | null) {
+  if (starting) return;
+  starting = true;
   save(p);
-  void enter(room ?? randomRoom(), !room);
+  const id = room ?? randomRoom();
+  if (!(await isOld() && update(id, !room))) void enter(id, !room);
+  starting = false;
 }
 
 heartbeat(200, () => {
@@ -137,4 +164,6 @@ heartbeat(200, () => {
 addEventListener('hashchange', () => { if (!session) queue(); });
 
 const last = sessionStorage.getItem('smudge:room');
-if (last && last === cleanRoom(location.hash)) void enter(last, false); else render();
+const create = sessionStorage.getItem('smudge:create') === last;
+sessionStorage.removeItem('smudge:create');
+if (last && last === cleanRoom(location.hash)) void enter(last, create); else render();

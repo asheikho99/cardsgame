@@ -2,14 +2,14 @@
 // everyone after each change; the others send what they want to do. If the host drops out, the next
 // player's session carries on from the last match it received.
 import type { Rng } from '../game/cards';
-import { type Action, type Match, type Settings, act, createMatch, expire, inGame, leave, reset, seat, seatOf, setSettings, start } from '../game/rules';
+import { type Action, type Match, type Settings, RULES, act, createMatch, expire, inGame, leave, reset, seat, seatOf, setSettings, start } from '../game/rules';
 import type { Channel, Transport } from './transport';
 
 /** face: what the player drew as their avatar, packed. Without it they are an animal. */
 export interface Profile { name: string; color: number; face?: string }
 export const MAX_FACE = 16_000; // characters
 type Message =
-  | { t: 'hi'; profile: Profile }
+  | { t: 'hi'; profile: Profile; rules: number }
   | { t: 'match'; m: Match; left: number }
   | { t: 'act'; k: number; a: Action }
   | { t: 'face'; face: string } // what I look like. Not part of the match, which is sent far more often
@@ -25,6 +25,7 @@ export class Session {
   /** When the current phase ends, on this device's clock (performance.now). */
   endsAt = 0;
   missing = false; // no such match answered
+  outdated: '' | 'me' | 'host' = ''; // whose page is too old for the two to play together
   /** The faces that players drew, by player. Empty text means that they have none. */
   readonly faces = new Map<string, string>();
   faceCount = 0; // goes up when one of them changes
@@ -108,7 +109,7 @@ export class Session {
     }
     if (!m || (!this.isHost && this.seat < 0)) {
       if (now - this.saidHi > 1500) this.hello();
-      if (!m && !this.missing && now - this.openedAt > 7000) { this.missing = true; this.onChange(); }
+      if (!m && !this.missing && !this.outdated && now - this.openedAt > 7000) { this.missing = true; this.onChange(); }
       if (!m) return;
     }
     const unknown = m.players.filter(p => p.out !== 'left' && !this.faces.has(p.id)).map(p => p.id);
@@ -164,6 +165,8 @@ export class Session {
     if (message.t === 'match') {
       const next = message.m;
       if (!next || !Array.isArray(next.players) || !Array.isArray(next.queue) || !next.settings || next.host !== from) return;
+      if (next.rules !== RULES) { this.differs(next.rules); return; }
+      this.outdated = '';
       if (m && (next.epoch < m.epoch || (next.epoch === m.epoch && next.v <= m.v))) return;
       const newPhase = !m || m.k !== next.k || m.epoch !== next.epoch;
       this.match = next;
@@ -172,6 +175,8 @@ export class Session {
       const mine = next.players[this.seat];
       if (!mine || mine.out === 'left') this.hello();
       this.onChange();
+    } else if (message.t === 'hi' && Number(message.rules) > RULES) {
+      if (this.isHost) this.differs(message.rules);
     } else if (!m) {
       return;
     } else if (!this.isHost) {
@@ -185,6 +190,13 @@ export class Session {
     } else if (message.t === 'bye') {
       this.host(x => leave(x, from, this.rng));
     }
+  }
+
+  private differs(rules: unknown) {
+    const who = Number(rules) > RULES ? 'me' : 'host';
+    if (this.outdated === who) return;
+    this.outdated = who;
+    this.onChange();
   }
 
   private host(change: (m: Match) => boolean) {
@@ -212,7 +224,7 @@ export class Session {
     this.askAgain = 1500;
     this.onChange();
   }
-  private hello() { this.saidHi = performance.now(); this.send({ t: 'hi', profile: this.profile }); }
+  private hello() { this.saidHi = performance.now(); this.send({ t: 'hi', profile: this.profile, rules: RULES }); }
   private send(message: Message) { this.channel?.send(message); }
 
   get playing() { return !!this.match && inGame(this.match); }
