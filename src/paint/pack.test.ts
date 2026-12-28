@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Op } from './glyphs';
 import { pack, simplify, snap, unpack } from './pack';
+import { dense } from './render';
 
 describe('packed pictures', () => {
   it('come back exactly as they were painted', () => {
@@ -27,5 +28,16 @@ describe('packed pictures', () => {
       return { t: 'b', c: k, w: 10, p: simplify(snap(p)) };
     });
     expect(pack(4217, ops).length).toBeLessThan(12_000);
+  });
+});
+
+describe('a stroke stored with few points', () => {
+  it('keeps its corners where they were painted', () => {
+    const corner = [40, 60, 160, 60, 90, 240]; // like a 7
+    const raw = Array.from({ length: 121 }, (_, i) => (i <= 60 ? [40 + i * 2, 60] : [160 - ((i - 60) * 70) / 60, 60 + (i - 60) * 3])).flat();
+    expect(simplify(snap(raw))).toHaveLength(corner.length);
+    const p = dense(simplify(snap(raw)));
+    for (let i = 2; i < p.length; i += 2) expect(Math.hypot(p[i]! - p[i - 2]!, p[i + 1]! - p[i - 1]!)).toBeLessThanOrEqual(4.001);
+    expect(p.some((_, i) => i % 2 === 0 && p[i] === 160 && p[i + 1] === 60)).toBe(true);
   });
 });

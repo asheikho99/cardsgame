@@ -4,8 +4,7 @@ A browser party card game for 2 to 6 friends, similar in kind to *Draw a Lie* on
 (https://store.steampowered.com/app/5613190/Draw_a_Lie/): play a card honestly, or paint over it and bluff.
 It has its own name, suits, art and characters. Do not copy theirs.
 
-**State: the rules, rooms, card art and picture format are written. There are no game screens yet, so it is not playable.**
-`npm run dev` shows a temporary page with the card and character art.
+**State: playable from the menu to the end screen, online through Supabase or between tabs of one browser.**
 
 ## Run it
 
@@ -15,6 +14,9 @@ npm run dev      # http://localhost:5173
 npm test         # Vitest
 npm run build    # type check, then build to dist/
 ```
+
+With `.env.local` filled in, rooms go through Supabase. Without it, they work between tabs of one browser.
+To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 
 ## Agreed with the owner
 
@@ -50,31 +52,26 @@ npm run build    # type check, then build to dist/
 - `src/net/transport.ts`: the interface both follow. `chunker` is for a service with a small message limit; Supabase does not need it.
 - `src/paint/glyphs.ts`, `render.ts`: card art and painting operations (`Op`). The same operations draw the same picture everywhere.
 - `src/paint/pack.ts`: a painted card as short text, for `Play.picture`. `unpack` checks everything, because it comes from another player.
+- `src/main.ts`: the player's id, joining and leaving rooms, and which screen shows. Every change to the match calls `update()` on that screen.
+- `src/ui/menu.ts`, `table.ts`, `easel.ts`: the menu and lobby, the match and end screen, and the painting tools. `dom.ts` has the helpers.
+  The easel passes each operation through `pack` and `unpack` first, so the painter sees exactly what the others will.
 - `src/ui/animals.ts`, `colors.ts`: the characters, the 8 player colors and the 24-color painting palette.
 
 ## Tested
 
-- 29 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, and the picture format.
-- The card and character art was looked at once in Chrome. The moon looks lumpy and the leaf looks like a corn dog: both need redrawing in `SYMBOLS`.
+- 30 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
+- By script in Chrome: whole matches in tabs and through the real Supabase project, every painting tool, time running out,
+  reloading as host, wrong room IDs, late arrivals, duplicated tabs, six players, and phone and small window sizes.
 
 ## Not tested
 
-- `src/net/supabase.ts` has never talked to a real Supabase project.
-- `src/net/tabs.ts`, the painting operations (copy, paste, move, erase) in `render.ts`, and `heartbeat()` have not been run in a browser.
+- Real people on different networks, a real phone or touch screen, and Firefox and Safari.
 - Nothing has been deployed to Vercel.
 
 ## Left to build
 
-1. Pick the transport in `src/main.ts`: Supabase when `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are set, otherwise `tabTransport`.
-2. Main menu: nickname, color, create a match, join by room ID. Lobby: room ID with a copy button, players, host settings, start.
-3. The table: the other painters around it, the target card, the played card, your hand, lives, and a timer from `session.endsAt`.
-4. The easel: brush, eraser, size, palette with a custom color, select, copy, paste, move, undo, start over.
-   Store the work as `Op[]`, run strokes through `simplify(snap(points))`, and submit with `pack`. Submit by itself when time runs out.
-   Call `session.setBusy(true)` while the brush moves, so the others can see that someone is painting.
-   Do not let players copy the target card, which would make a perfect fake.
-5. The doubt: Doubt and Let it pass buttons, then a reveal that wipes the paint off to show the original card.
-6. The end screen, with the winner and the fakes nobody caught (`Player.sneaked`). Then rules help, phone layout and sound.
-7. Play whole matches in several tabs, then with the real Supabase project, then deploy.
+1. Deploy to Vercel and play a match with friends.
+2. Sound.
 
 ## Known limits
 

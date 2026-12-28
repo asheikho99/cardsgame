@@ -12,7 +12,21 @@ export function blankCanvas(w = W * PX, h = H * PX) {
 }
 export const context = (c: HTMLCanvasElement) => c.getContext('2d')!;
 
-function trace(x: CanvasRenderingContext2D, p: number[]) {
+/**
+ * Fills long straight parts with points no more than 4 units apart. The smoothing in trace() then only softens
+ * a corner. Without this, a stroke stored with few points would bulge away from where it was painted.
+ */
+export function dense(p: number[]): number[] {
+  const out = p.slice(0, 2);
+  for (let i = 2; i < p.length; i += 2) {
+    const ax = p[i - 2]!, ay = p[i - 1]!, dx = p[i]! - ax, dy = p[i + 1]! - ay, n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 4));
+    for (let k = 1; k <= n; k++) out.push(ax + (dx * k) / n, ay + (dy * k) / n);
+  }
+  return out;
+}
+
+function trace(x: CanvasRenderingContext2D, points: number[]) {
+  const p = dense(points);
   x.beginPath();
   x.moveTo(p[0]!, p[1]!);
   if (p.length < 4) { x.lineTo(p[0]! + 0.01, p[1]!); return; }
