@@ -117,6 +117,32 @@ describe('a turn', () => {
   });
 });
 
+describe('the order of turns', () => {
+  const order = (n: number, turns: number, seed: number, drop = -1) => {
+    const { m, rng } = match(n, seed), seen: number[] = [];
+    while (seen.length < turns) {
+      if (m.phase === 'turn') { seen.push(m.turn); play(m, m.target); if (seen.length === drop) leave(m, m.players[(m.turn + 1) % n]!.id, rng); } else expire(m, rng);
+    }
+    return seen;
+  };
+  it('alternates between two players, also from one round to the next', () => {
+    for (let seed = 1; seed < 9; seed++) {
+      const seen = order(2, 8, seed);
+      for (let i = 1; i < seen.length; i++) expect(seen[i]).toBe(1 - seen[i - 1]!);
+    }
+  });
+  it('goes around the table with more players', () => {
+    const seen = order(4, 14, 3);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBe((seen[i - 1]! + 1) % 4);
+  });
+  it('never gives anyone two turns in a row after somebody leaves', () => {
+    for (let drop = 1; drop < 7; drop++) {
+      const seen = order(3, 12, 5, drop);
+      for (let i = 1; i < seen.length; i++) expect(seen[i]).not.toBe(seen[i - 1]);
+    }
+  });
+});
+
 describe('winning', () => {
   it('goes to the first empty hand, once the last card is safe', () => {
     const { m, rng } = match();

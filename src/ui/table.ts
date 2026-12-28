@@ -61,7 +61,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     h('header', {}, round, clock, h('div', { class: 'row' }, h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'), h('button', { type: 'button', class: 'link', onclick: leave }, 'Leave'))),
     seats, center, h('footer', {}, me, hand));
 
-  let phase = '', roundShown = '', handShown = '', seatsShown = '', meShown = '';
+  let phase = '', roundShown = '', handShown = '', seatsShown = '', meShown = '', livesShown = 0;
   let sent = ''; // the turn in which this player has already played
   let open: { index: number; easel: Easel; el: HTMLElement } | null = null;
   const drafts = new Map<number, Op[]>(); // paint left on cards that were put back this turn
@@ -184,13 +184,24 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     ] : want === 'waiting' ? [h('p', {}, 'Waiting for the others.')] : []));
   }
 
+  function drawMe(p: Player) {
+    const cards = `${p.hand.length} ${p.hand.length === 1 ? 'card' : 'cards'}`;
+    const left = p.out ? 'You’re out' : p.lives === 1 ? 'Last life!' : `${p.lives} lives`;
+    me.replaceChildren(face(p), h('div', { class: 'info' }, h('b', {}, p.name), lives(p.lives), h('p', {}, h('strong', {}, left), h('span', {}, cards))));
+    me.classList.toggle('is-out', !!p.out);
+    me.classList.toggle('is-last', !p.out && p.lives === 1);
+    me.classList.remove('is-hurt');
+    if (p.lives < livesShown) { void me.offsetWidth; me.classList.add('is-hurt'); } // the pause restarts the animation
+    livesShown = p.lives;
+  }
+
   function drawHand(m: Match) {
     const p = m.players[session.seat];
     if (!p) return;
     const mineNow = myTurn(), key = `${mineNow}|${p.hand.join()}`;
-    const meKey = JSON.stringify([p.name, p.color, p.animal, p.lives, p.out]);
-    if (meKey !== meShown) { meShown = meKey; me.replaceChildren(face(p), h('b', {}, p.name), lives(p.lives)); }
-    me.classList.toggle('is-out', !!p.out);
+    const meKey = JSON.stringify([p.name, p.color, p.animal, p.lives, p.out, p.hand.length]);
+    if (meKey !== meShown) { meShown = meKey; drawMe(p); }
+    me.classList.toggle('is-turn', mineNow);
     if (key === handShown) return;
     handShown = key;
     const middle = (p.hand.length - 1) / 2;

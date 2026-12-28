@@ -23,13 +23,14 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - One mode for now, The Art of Lying.
 - 5 lives and 7 cards each. The first player to empty their hand wins. The last painter standing also wins.
 - Each round shows a new target card, and everyone takes a turn playing one card face up.
+  Turns go around the table without a break between rounds, so nobody plays twice in a row.
 - Painting time is set by the host, 30 seconds by default. Pretending to paint is allowed.
 - After each card the others have a few seconds to doubt it. The first doubt counts.
 - Caught faking: lose a life and take the card back. Wrong doubt: the accuser loses a life and draws a card. No lives left: out.
 - The suits are hearts, diamonds, clubs and spades, in red and black.
 - Every card looks drawn by hand, the target too, so a painted card does not stand out. Nothing on screen may give a fake away:
   no paper texture for the eraser to remove, no bristle lines in the strokes, and no count of how long someone painted.
-- Painting tools: ten paint pots and a color mixer inside the game (not the browser's), brush, eraser, copy, paste, and selecting, moving and turning with the mouse.
+- Painting tools: ten paint pots and no color mixer (tried and dropped), brush, eraser, copy, paste, and selecting, moving and turning with the mouse.
 - Online multiplayer by random room ID. Main menu: create a match, join a match, set a nickname and a color.
 - TypeScript. A 2D prototype for now; 3D may come later, so keep `src/game` and `src/net` free of any drawing.
 - Hosting on Vercel, rooms on Supabase, code in a GitHub repository.
@@ -57,7 +58,7 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 - `src/main.ts`: the player's id, joining and leaving rooms, and which screen shows. Every change to the match calls `update()` on that screen.
 - `src/ui/menu.ts`, `table.ts`, `easel.ts`: the menu and lobby, the match and end screen, and the painting tools. `dom.ts` has the helpers.
   The easel passes each operation through `pack` and `unpack` first, so the painter sees exactly what the others will.
-- `src/ui/animals.ts`, `colors.ts`: the characters, the 8 player colors and the 10 paint pots. `mixer.ts` is the in-game color mixer.
+- `src/ui/animals.ts`, `colors.ts`: the characters, the 8 player colors and the 10 paint pots.
 
 ## Tested
 

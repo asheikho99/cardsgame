@@ -37,10 +37,10 @@ export function drawing(markup: string): Element {
 export const playerColor = (color: number) => PLAYER_COLORS[color] ?? PLAYER_COLORS[0];
 export const face = (p: Pick<Player, 'animal' | 'color'>) => drawing(portrait(Math.abs(Math.trunc(Number(p.animal) || 0)), playerColor(p.color)));
 
-const drop = (full: boolean) => `<svg viewBox="0 0 16 19" class="drop${full ? '' : ' empty'}"><path d="M8 1.5C8 1.5 2 8.6 2 12.2a6 6 0 0 0 12 0C14 8.6 8 1.5 8 1.5Z"/></svg>`;
+const heart = (full: boolean) => `<svg viewBox="-1 -1 26 24" class="life${full ? '' : ' empty'}"><path d="M12 21C5 15 1 11.3 1 6.9 1 3.6 3.6 1 6.8 1 8.9 1 10.9 2.1 12 3.9 13.1 2.1 15.1 1 17.2 1 20.4 1 23 3.6 23 6.9 23 11.3 19 15 12 21Z"/></svg>`;
 export function lives(n: number) {
   const left = Math.max(0, Math.min(LIVES, Math.trunc(Number(n)) || 0));
-  return drawing(`<span class="lives" role="img" aria-label="${left} ${left === 1 ? 'life' : 'lives'}">${Array.from({ length: LIVES }, (_, i) => drop(i < left)).join('')}</span>`);
+  return drawing(`<span class="lives" role="img" aria-label="${left} ${left === 1 ? 'life' : 'lives'}">${Array.from({ length: LIVES }, (_, i) => heart(i < left)).join('')}</span>`);
 }
 
 /** Canvases are cached and shared, and one element can only be in one place, so the page gets copies. */

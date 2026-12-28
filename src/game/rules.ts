@@ -180,6 +180,7 @@ function pickTarget(m: Match, rng: Rng): Card {
 function nextRound(m: Match, rng: Rng) {
   const players = alive(m), n = m.players.length;
   m.round++;
+  if (m.turn >= 0) m.first = m.turn; // carry on from whoever played last, so that nobody plays twice in a row
   do m.first = (m.first + 1) % n; while (!players.includes(m.first));
   m.queue = Array.from({ length: n }, (_, i) => (m.first + i) % n).filter(i => players.includes(i));
   m.target = pickTarget(m, rng);

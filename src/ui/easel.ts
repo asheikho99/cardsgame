@@ -5,7 +5,6 @@ import { pack, simplify, snap, unpack } from '../paint/pack';
 import { PX, applyOp, blankCanvas, clearBox, context, cutOut, drawStroke, hex, paintedCard, place } from '../paint/render';
 import { POTS } from './colors';
 import { h } from './dom';
-import { createMixer } from './mixer';
 
 type Tool = 'b' | 'e' | 's';
 type Point = [x: number, y: number];
@@ -147,12 +146,9 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
     size.disabled = t === 's';
     redraw();
   }
-  function pickColor(c: number, mixing = false) {
+  function pickColor(c: number) {
     color = c;
-    for (const p of pots) p.setAttribute('aria-pressed', String(!mixing && Number(p.dataset.c) === c));
-    mixPot.setAttribute('aria-pressed', String(mixing));
-    mixPot.style.setProperty('--c', hex(mixer.color()));
-    mixer.el.hidden = !mixing;
+    for (const p of pots) p.setAttribute('aria-pressed', String(Number(p.dataset.c) === c));
     if (tool !== 'b') pick('b');
   }
 
@@ -163,15 +159,12 @@ export function createEasel(card: Card, start: Op[], onBusy: (on: boolean) => vo
   const sizeText = h('output', {});
   const size = h('input', { type: 'range', min: 2, max: 60, 'aria-label': 'Size', oninput: () => { if (tool !== 's') widths[tool] = Number(size.value); sizeText.textContent = size.value; } });
   const pots = POTS.map(([name, c]) => h('button', { type: 'button', class: 'pot', 'data-c': c, style: `--c:${hex(c)}`, title: name, 'aria-label': name, onclick: () => pickColor(c) }));
-  const mixer = createMixer(c => pickColor(c, true));
-  const mixPot = h('button', { type: 'button', class: 'pot mix', title: 'Mix a color', 'aria-label': 'Mix a color', onclick: () => pickColor(mixer.color(), true) });
-  const paints = h('div', { class: 'pots', role: 'group', 'aria-label': 'Paint' }, ...pots, mixPot);
+  const paints = h('div', { class: 'pots', role: 'group', 'aria-label': 'Paint' }, ...pots);
   const copyButton = button('Copy', 'Ctrl+C', copy), pasteButton = button('Paste', 'Ctrl+V', paste), clearButton = button('Clear', 'Delete', clearSelection), turnButton = button('Rotate', 'R, a quarter turn', quarterTurn);
   const undoButton = button('Undo', 'Ctrl+Z', undo), overButton = button('Start over', '', startOver);
   const tools = h('div', { class: 'tools' },
     h('div', { class: 'seg' }, toolButtons.b, toolButtons.e, toolButtons.s),
     h('label', { class: 'size' }, 'Size', size, sizeText),
-    mixer.el,
     h('div', { class: 'seg four' }, copyButton, pasteButton, turnButton, clearButton),
     h('div', { class: 'seg' }, undoButton, overButton),
     note);
