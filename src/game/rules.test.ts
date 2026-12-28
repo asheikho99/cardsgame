@@ -404,6 +404,32 @@ describe('leaving', () => {
     seat(m, p.id, 'x', 0);
     expect(p.out).toBe('');
   });
+  it('gives whoever comes back their seat, cards and lives, also from a new tab', () => {
+    const { m, rng } = match(4), p = m.players[(m.turn + 1) % 4]!, old = p.id, hand = [...p.hand];
+    p.lives = 3;
+    m.power = { by: old, at: '', later: false, done: false };
+    expect(seat(m, 'new', p.name, 0)).toBe(false); // still playing, so nobody can take the seat
+    leave(m, old, rng);
+    expect(seat(m, 'new', 'Someone else', 0)).toBe(false);
+    expect(seat(m, 'new', p.name.toUpperCase(), 0)).toBe(true);
+    expect([p.id, p.out, p.lives, p.hand, m.power.by, m.players.length]).toEqual(['new', '', 3, hand, 'new', 4]);
+    leave(m, 'new', rng);
+    p.lives = 0;
+    expect(seat(m, 'new', p.name, 0)).toBe(true);
+    expect(p.out).toBe('lives');
+  });
+  it('lets whoever comes back during a vote sit it out', () => {
+    const { m, rng } = match(4), painter = play(m, m.target), [a, b, c] = m.players.filter(p => p !== painter);
+    leave(m, a!.id, rng);
+    seat(m, a!.id, a!.name, 0);
+    expect(undecided(m)).toEqual([b!, c!].map(p => m.players.indexOf(p)));
+    act(m, b!.id, { do: 'pass' });
+    expire(m, rng);
+    expect([a!.lives, c!.lives]).toEqual([LIVES, LIVES - 1]);
+    while (m.phase !== 'turn') expire(m, rng);
+    play(m, m.target);
+    expect(m.back).toEqual([]);
+  });
   it('ends the match when one player is left, and a reset drops the leavers', () => {
     const { m, rng } = match(2);
     leave(m, 'p0', rng);

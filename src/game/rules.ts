@@ -3,7 +3,7 @@
 import { type Card, type Rng, UNFINISHED, dealHand, drawCard, kindOf, pickKinds, shuffled } from './cards';
 
 /** Goes up whenever a match from an older page would not work with this code. Pages with different numbers do not play together. */
-export const RULES = 5;
+export const RULES = 6;
 export const LIVES = 5;
 export const HAND = 7;
 export const MIN_PLAYERS = 2;
@@ -78,6 +78,7 @@ export interface Match {
   passed: number[];
   called: number[]; // who voted that it is a fake, like `passed` for real
   missed: number[]; // who did not vote in time
+  back: number[]; // who came back during this vote. They sit it out, because the time may be nearly up
   doubt: { by: number[]; fake: boolean; caught: boolean } | null; // once everyone has voted, if anyone called it a fake. caught: more than half did
   winner: number;
   log: Entry[]; // the oldest first
@@ -94,7 +95,7 @@ export function createMatch(host: string): Match {
   return {
     rules: RULES, host, epoch: 1, v: 1, k: 1, phase: 'lobby', ms: 0,
     settings: { paint: LIMITS.paint.start, least: LIMITS.least.start, doubt: LIMITS.doubt.start, peek: false, squiggly: false }, power: null, squiggly: null,
-    players: [], kinds: [], round: 0, target: 0, first: -1, turn: -1, queue: [], play: null, passed: [], called: [], missed: [], doubt: null, winner: -1, log: [],
+    players: [], kinds: [], round: 0, target: 0, first: -1, turn: -1, queue: [], play: null, passed: [], called: [], missed: [], back: [], doubt: null, winner: -1, log: [],
   };
 }
 
@@ -126,12 +127,22 @@ export function seat(m: Match, id: string, name: unknown, color: number): boolea
   const at = seatOf(m, id);
   const p = m.players[at];
   if (p) {
-    if (p.out === 'left' && inGame(m)) { p.out = p.lives > 0 ? '' : 'lives'; return true; }
+    if (p.out === 'left' && inGame(m)) { p.out = p.lives > 0 ? '' : 'lives'; if (m.phase === 'doubt') m.back.push(at); return true; }
     if (m.phase !== 'lobby') return false;
     const next = { name: cleanName(name), color: freeColor(m, color, at) };
     if (next.name === p.name && next.color === p.color) return false;
     Object.assign(p, next);
     return true;
+  }
+  if (inGame(m)) { // from a new tab or another device: whoever has the nickname of a player who left gets that seat back
+    const gone = m.players.find(q => q.out === 'left' && q.name.toLowerCase() === cleanName(name).toLowerCase());
+    if (!gone) return false;
+    const old = gone.id;
+    gone.id = id;
+    if (m.power?.by === old) m.power.by = id;
+    if (m.power?.at === old) m.power.at = id;
+    if (m.squiggly?.by === old) m.squiggly.by = id;
+    return seat(m, id, name, color);
   }
   if (m.phase !== 'lobby' || m.players.length >= MAX_PLAYERS) return false;
   const animals = new Set(m.players.map(q => q.animal));
@@ -193,7 +204,7 @@ export function reset(m: Match): boolean {
   if (m.phase === 'lobby') return false;
   m.players = m.players.filter(p => p.out !== 'left');
   for (const p of m.players) { p.hand = []; p.out = ''; p.lives = LIVES; p.sneaked = 0; }
-  m.play = null; m.doubt = null; m.queue = []; m.passed = []; m.called = []; m.missed = []; m.turn = -1; m.winner = -1; m.round = 0; m.log = []; m.power = null; m.squiggly = null;
+  m.play = null; m.doubt = null; m.queue = []; m.passed = []; m.called = []; m.missed = []; m.back = []; m.turn = -1; m.winner = -1; m.round = 0; m.log = []; m.power = null; m.squiggly = null;
   go(m, 'lobby');
   return true;
 }
@@ -232,14 +243,14 @@ function nextRound(m: Match, rng: Rng) {
   do m.first = (m.first + 1) % n; while (!players.includes(m.first));
   m.queue = Array.from({ length: n }, (_, i) => (m.first + i) % n).filter(i => players.includes(i));
   m.target = pickTarget(m, rng);
-  m.play = null; m.doubt = null; m.passed = []; m.called = []; m.missed = []; m.turn = -1;
+  m.play = null; m.doubt = null; m.passed = []; m.called = []; m.missed = []; m.back = []; m.turn = -1;
   go(m, 'target', 2800);
 }
 
 function nextTurn(m: Match, rng: Rng) {
   const w = m.power;
   if (w?.at && m.play && m.players[m.play.by]?.id === w.at) { if (w.later) w.later = false; else w.done = true; }
-  m.play = null; m.doubt = null; m.passed = []; m.called = []; m.missed = [];
+  m.play = null; m.doubt = null; m.passed = []; m.called = []; m.missed = []; m.back = [];
   while (m.queue.length && !isIn(m.players[m.queue[0]!])) m.queue.shift();
   const next = m.queue.shift();
   if (next === undefined) return nextRound(m, rng);
@@ -254,7 +265,7 @@ function afterPlay(m: Match, rng: Rng) {
 }
 
 /** Who still has to vote. */
-export const undecided = (m: Match) => alive(m).filter(i => i !== m.play?.by && !m.passed.includes(i) && !m.called.includes(i) && !m.missed.includes(i));
+export const undecided = (m: Match) => alive(m).filter(i => i !== m.play?.by && !m.passed.includes(i) && !m.called.includes(i) && !m.missed.includes(i) && !m.back.includes(i));
 
 /** A tie is not enough. */
 export const mostSaidFake = (fake: readonly number[], real: readonly number[]) => fake.length > real.length;
@@ -295,7 +306,7 @@ export function act(m: Match, id: string, a: Action): boolean {
     const picture = typeof a.picture === 'string' && a.picture.length <= MAX_PICTURE ? a.picture : '?'; // unreadable, but still paint
     p.hand.splice(a.index, 1);
     m.play = { by: at, card: a.card, picture };
-    m.passed = []; m.called = []; m.missed = []; m.doubt = null;
+    m.passed = []; m.called = []; m.missed = []; m.back = []; m.doubt = null;
     if (m.squiggly) go(m, 'dry', DRYING * 1000); else go(m, 'doubt', m.settings.doubt * 1000);
     return true;
   }

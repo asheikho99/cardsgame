@@ -57,7 +57,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   const seats = h('div', { class: 'seats' });
   const target = h('div', { class: 'slot' }), played = h('div', { class: 'slot' });
   const say = h('p', { class: 'say' }), more = h('p', { class: 'more' });
-  const ask = h('div', { class: 'ask' }), voters = h('ul', { class: 'voters', 'aria-label': 'Votes' }), choices = h('div', { class: 'choices' }, ask, voters);
+  const ask = h('div', { class: 'ask' }), voters = h('ul', { class: 'voters', 'aria-label': 'Votes' }), voteCount = h('p', { class: 'votes', hidden: true }), choices = h('div', { class: 'choices' }, ask, voteCount, voters);
   const me = h('div', { class: 'me' }), hand = h('div', { class: 'hand' });
   const bar = h('i', {}), kind = h('em', {}), seconds = h('b', {}), clock = h('div', { class: 'clock', role: 'timer' }, h('span', { class: 'track' }, bar, kind), seconds);
   const round = h('span', { class: 'round' });
@@ -82,7 +82,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
   const notice = h('div', { class: 'notice', role: 'status', hidden: true });
   let noticeEnds = 0, dummyUsed: boolean | null = null, greeted = false;
   const announce = (title: string, text: string) => { notice.replaceChildren(h('b', {}, title), h('span', {}, text)); notice.hidden = false; noticeEnds = performance.now() + 5500; };
-  const leave = () => openDialog('Leave this match?', [h('p', {}, 'While the others are still playing, you can come back with the same room ID from this tab.')], [{ text: 'Stay' }, { text: 'Leave', kind: 'red', run: quit }]);
+  const leave = () => openDialog('Leave this match?', [h('p', {}, session.match!.players.filter(isIn).length > 2 || !isIn(session.match!.players[session.seat]) ? 'You can come back until the match ends. Use the same room ID and nickname.' : 'There are only two of you left, so this ends the match.')], [{ text: 'Stay' }, { text: 'Leave', kind: 'red', run: quit }]);
   const el = h('main', { class: 'table' },
     h('header', {}, queue, round, clock, h('div', { class: 'row' }, h('button', { type: 'button', class: 'link log-button', onclick: () => el.classList.toggle('log-open') }, 'Log'), speaker, h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'), h('button', { type: 'button', class: 'link', onclick: leave }, 'Leave'))),
     seats, center, h('footer', {}, me, hand), log.el, news, notice);
@@ -214,15 +214,10 @@ export function tableScreen(session: Session, quit: () => void): Screen {
         return ['The paint is drying', `You’ll see ${name(by)}’s card in a moment.`];
       case 'doubt':
         if (mine(by)) return ['Your card is on the table', 'Everyone else votes: fake or real?'];
-        return [`Is this really the ${cardName(m.target)}?`, watching ? `${name(by)} says it is.` : `${name(by)} says it is. Not voting costs a life.`];
+        return [`Is this really the ${cardName(m.target)}?`, watching ? `${name(by)} says it is.` : m.back.includes(session.seat) ? 'Welcome back! You sit this vote out.' : `${name(by)} says it is. Not voting costs a life.`];
       case 'believed': return [m.passed.length ? 'Nobody called it a fake' : 'Nobody voted', mine(by) && isFake(m) ? 'You got away with a fake.' : 'The card stays on the table.'];
       case 'reveal': return [callers.length > 1 ? `${votes(m)}!` : `${who} ${many ? 'say' : 'says'} it’s a fake!`, 'Off comes the paint.'];
-      case 'settled': {
-        if (m.doubt!.fake && !m.doubt!.caught) return ['It was a fake', `Not more than half said so. ${mine(by) ? 'You get' : `${name(by)} gets`} away with it.`];
-        if (isSpoiled(m)) return ['It was a fake', `The right card, but with paint on it. ${mine(by) ? 'You lose' : `${name(by)} loses`} a life.`];
-        if (m.doubt!.fake) return ['It was a fake', mine(by) ? 'You lose a life and take the card back.' : `${name(by)} loses a life and takes the card back.`];
-        return ['It was real', `${who} ${many ? 'lose a life and draw a card.' : 'loses a life and draws a card.'}`];
-      }
+      case 'settled': return [m.doubt!.fake ? 'It was a fake' : 'It was real', '']; // the band at the top says who pays
       default: return ['', ''];
     }
   }
@@ -240,7 +235,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     const p = m.play ? m.players[m.play.by] : undefined, callers = m.doubt?.by ?? [], my = (q: Player) => q === m.players[session.seat];
     const show = (tone: string, sign: string, title: (Node | string)[], text: (Node | string)[], losers: readonly number[] = []) => {
       news.className = `news ${tone}`;
-      const paying = losers.map(i => { const q = m.players[i]!; return h('div', { class: 'loser is-hurt' }, face(q), losers.length === 1 && lives(q.lives)); });
+      const paying = losers.map(i => { const q = m.players[i]!; return h('div', { class: 'loser is-hurt' }, h('span', { class: 'pic' }, face(q)), losers.length === 1 && lives(q.lives)); });
       news.replaceChildren(h('span', { class: 'sign' }, drawing(`<svg viewBox="0 0 24 24"><path d="${sign}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`)),
         h('div', {}, h('h2', {}, ...title), h('p', {}, ...text)),
         ...(paying.length ? [h('div', { class: 'losers' }, ...paying, paying.length > 1 && h('b', {}, '−1 ♥ each'))] : []));
@@ -283,7 +278,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     if (m.phase === 'turn' && m.turn === i) return 'At the easel'; // the same whether they paint or not
     if (m.play?.by === i) return 'Played a card';
     const c = choice(m, i);
-    return c ? said[c] : m.phase === 'doubt' ? 'Voting…' : '';
+    return c ? said[c] : undecided(m).includes(i) && m.phase === 'doubt' ? 'Voting…' : '';
   }
 
   function drawSeats(m: Match) {
@@ -320,7 +315,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
     queueShown = key;
     queue.replaceChildren(...order.map((i, at) => {
       const p = m.players[i]!, place = at + skip, mine = i === session.seat;
-      return h('li', { class: [place === 0 && 'now', place === 1 && 'next', mine && 'mine'].filter(Boolean).join(' ') }, face(p), h('i', {}, place === 0 ? 'Now' : place === 1 ? 'Next' : String(place + 1)), h('b', {}, mine ? 'You' : p.name));
+      return h('li', { class: [place === 0 && 'now', place === 1 && 'next', mine && 'mine'].filter(Boolean).join(' ') }, h('span', { class: 'pic' }, face(p)), h('i', {}, place === 0 ? 'Now' : place === 1 ? 'Next' : String(place + 1)), h('b', {}, mine ? 'You' : p.name));
     }));
   }
 
@@ -372,6 +367,7 @@ export function tableScreen(session: Session, quit: () => void): Screen {
         h('button', { type: 'button', class: 'green', onclick: () => { session.do({ do: 'pass' }); update(); } }, 'Real'),
       ] : []));
     }
+    voteCount.hidden = !open;
     if (!open && VOTED.includes(m.phase)) { // the count, with the names on each side
       const key = JSON.stringify([m.called, m.passed, m.missed]);
       if (voters.dataset.shows === key) return;
@@ -381,10 +377,19 @@ export function tableScreen(session: Session, quit: () => void): Screen {
       return;
     }
     const all = open ? m.players.flatMap((_, i) => (waiting.includes(i) || m.called.includes(i) || m.passed.includes(i) ? [i] : [])) : [];
-    const key = JSON.stringify([all, waiting]);
-    if (voters.dataset.shows === key) return;
-    voters.dataset.shows = key;
-    voters.replaceChildren(...all.map(i => h('li', { class: waiting.includes(i) ? 'wait' : 'voted' }, i === session.seat ? 'You' : h('bdi', {}, m.players[i]!.name))));
+    const key = JSON.stringify([all.map(i => m.players[i]!.id), session.faceCount]), done = all.length - waiting.length;
+    if (voters.dataset.shows !== key) {
+      voters.dataset.shows = key;
+      voters.replaceChildren(...all.map(i => h('li', {}, h('span', { class: 'pic' }, face(m.players[i]!)), h('b', {}, i === session.seat ? 'You' : h('bdi', {}, m.players[i]!.name)))));
+    }
+    all.forEach((i, at) => { // the tiles stay, so only a new vote moves
+      const li = voters.children[at] as HTMLElement, wait = waiting.includes(i);
+      li.className = wait ? 'pending' : 'voted';
+      li.title = wait ? 'Still thinking' : 'Has voted';
+    });
+    const count = `${done} of ${all.length} voted`;
+    if (voteCount.textContent !== count) voteCount.textContent = count;
+    voteCount.style.setProperty('--done', `${all.length ? (done / all.length) * 100 : 0}%`);
   }
 
   const SQUIGGLY = 'Once, after someone plays a card and before the others see it, you can scribble on it. Nobody is told.';

@@ -48,11 +48,20 @@ const { VITE_SUPABASE_URL: url, VITE_SUPABASE_PUBLISHABLE_KEY: key } = import.me
 let loading: Promise<Transport> | null = null;
 const transport = () => (loading ??= url && key ? import('./net/supabase').then(m => m.supabaseTransport(url, key)) : import('./net/tabs').then(m => m.tabTransport));
 
-const me = await claimId();
-let profile = savedProfile(), session: Session | null = null, message = '', links = true, closedAt = -1000;
+let me = await claimId(), profile = savedProfile(), session: Session | null = null, message = '', links = true, closedAt = -1000;
+
+/** Another tab of this browser had a seat in this room and is closed now: this one carries on in its place. */
+async function takeSeat(room: string) {
+  const [at, id] = (localStorage.getItem('smudge:seat') ?? '').split(':');
+  if (at !== room || !id || id === me || !(await hold(id))) return;
+  me = id;
+  sessionStorage.setItem('smudge:id', id);
+}
 
 async function enter(room: string, create: boolean) {
   session?.close();
+  session = null;
+  if (!create) await takeSeat(room);
   const s = session = new Session(room, me, profile, create);
   message = '';
   sessionStorage.setItem('smudge:room', room);
@@ -72,13 +81,13 @@ async function enter(room: string, create: boolean) {
   }
 }
 function quit(why = '') {
-  const room = session?.room ?? '';
+  const room = session?.room ?? '', back = !!session?.playing && session.seat >= 0; // the way back is one click
   session?.close();
   session = null;
   closedAt = performance.now();
   message = why;
   sessionStorage.removeItem('smudge:room');
-  history.replaceState(null, '', why && room ? `#${room}` : location.pathname);
+  history.replaceState(null, '', (why || back) && room ? `#${room}` : location.pathname);
   queue();
 }
 
@@ -87,7 +96,7 @@ function quit(why = '') {
 const app = document.querySelector<HTMLElement>('#app')!;
 const offline = h('div', { class: 'offline', role: 'status', hidden: true }, 'Connection lost. Reconnecting.');
 document.body.append(offline);
-let screen: Screen | null = null, showing = '', queued = false;
+let seated: Session | null = null, screen: Screen | null = null, showing = '', queued = false;
 
 function queue() {
   if (queued) return;
@@ -99,7 +108,7 @@ function waiting() {
   if (session?.outdated === 'host') return 'The host’s page is an older version of the game. Ask them to refresh it, and you’ll join by yourself.';
   if (session?.outdated === 'me') return 'There is a new version of the game. Refresh this page to get it.';
   if (!m) return `Looking for room ${session?.room ?? ''}`;
-  if (m.phase !== 'lobby') return 'This match has already started. You can join when the players are back in the lobby.';
+  if (m.phase !== 'lobby') return 'This match has already started. If you were in it, you’ll get your seat back in a few seconds. Use the same nickname. If you weren’t, you can join when the players are back in the lobby.';
   return m.players.length >= MAX_PLAYERS ? 'This room is full. You can join when someone leaves.' : 'Taking a seat';
 }
 function render() {
@@ -111,6 +120,7 @@ function render() {
     quit(`Nobody is in room ${s.room}. Check the ID, or create a match.`);
     return;
   }
+  if (s && m && s.seat >= 0 && seated !== s) { seated = s; try { localStorage.setItem('smudge:seat', `${s.room}:${me}`); } catch { /* only for coming back in a new tab */ } }
   const next = !s ? `menu:${message}:${location.hash}` : !m || s.seat < 0 ? 'wait' : m.phase === 'lobby' || m.phase === 'over' ? m.phase : 'table';
   if (screen && next === showing) { screen.update?.(); return; }
   showing = next;

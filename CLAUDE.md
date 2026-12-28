@@ -41,6 +41,7 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
   Everyone who says fake to a real card loses a life and draws a card, also when the others outvote them. So one vote for fake is enough to show what the card was.
 - What each player said (Fake or Real) stays under their panel until the next turn. The match log at the side lists every play with the choices.
   It must not give away a fake that nobody called.
+- Whoever left can come back until the match ends, with their cards and lives: from the same browser by their id (`smudge:seat`), from anywhere else by their nickname. Coming back during a vote, they sit it out.
 - The turn order is at the top left: who plays now, who is next, and everyone after that.
 - Optional, off by default: the Dummy (`peek` in the code). One random player, the host included, can pick someone at any time and see their cards until that player's next card
   has been voted on, once per match. The card they have on the table counts, as it was before the paint. Everyone hears that it was used, but not by whom or on whom.
@@ -87,7 +88,7 @@ To force tabs, start it with an empty `VITE_SUPABASE_URL` in the environment.
 
 - Raise `RULES` in `rules.ts` whenever the shape of `Match` or the rules change. Friends keep pages open for days, and a page with other rules once broke voting.
   A page with a lower number than the host's reloads itself, and so does an outdated host in the lobby.
-- 55 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
+- 57 unit tests cover the rules, whole simulated matches, joining, lost messages, host handover, the picture format and stroke corners.
 - By script in Chrome: whole matches in tabs and through the real Supabase project, every painting tool, time running out,
   reloading as host, wrong room IDs, late arrivals, duplicated tabs, six players, and phone and small window sizes.
 

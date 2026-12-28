@@ -68,7 +68,7 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void, 
   const copier = (label: string, text: string) => {
     const b = h('button', { type: 'button', onclick: async () => {
       try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => { b.textContent = label; }, 1500); }
-      catch { openDialog(label, [h('p', { class: 'selectable' }, text)], [{ text: 'Close' }]); }
+      catch { openDialog(label, [h('p', {}, text)], [{ text: 'Close' }]); }
     } }, label);
     return b;
   };
@@ -110,7 +110,7 @@ export function lobbyScreen(session: Session, links: boolean, quit: () => void, 
   const screen: Screen = {
     el: h('main', { class: 'lobby' },
       h('div', { class: 'corner' }, h('button', { type: 'button', class: 'link', onclick: showRules }, 'How to play'), h('button', { type: 'button', class: 'link', onclick: quit }, 'Leave')),
-      h('section', { class: 'room' }, h('span', {}, 'Room ID'), h('strong', { class: 'selectable' }, ...[...session.room].map(letter => h('span', {}, letter))),
+      h('section', { class: 'room' }, h('span', {}, 'Room ID'), h('strong', {}, ...[...session.room].map(letter => h('span', {}, letter))),
         h('div', { class: 'row' }, invite, copier('Copy ID', session.room))),
       players,
       h('section', { class: 'settings' }, paint.row, least.row, doubt.row, h('div', { class: 'powers' }, dummy.row, squiggly.row)),
